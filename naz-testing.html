@@ -104,6 +104,8 @@ tr.nw td{background:var(--onbg)}tr.nw td:first-child{box-shadow:inset 3px 0 0 va
   <a class="nav" data-r="coin/SOLUSDT" href="#coin/SOLUSDT">Solana</a>
   <div class="grp">Dominance</div>
   <a class="nav" data-r="dominance" href="#dominance">BTC.D · USDT.D · TOTAL3</a>
+  <div class="grp">Whales</div>
+  <a class="nav" data-r="whale" href="#whale">Whale Tracker</a>
   <div class="grp">PSX Stocks</div>
   <a class="nav" data-r="psx" href="#psx">PSX · TradingView</a>
   <div class="grp">Other</div>
@@ -1179,8 +1181,9 @@ document.addEventListener("mouseup",()=>{setTimeout(()=>{S.down=false},50)});
 function refresh(){if(S.down)return;const p=route().p;if(p==="scanner")renderScanner(true);else if(p==="recovery")renderRecovery();else if(p==="funding")renderFunding();else if(p==="bot")renderBot(true)}
 function applyTheme(t){document.documentElement.dataset.theme=t;$("tg").textContent=t==="light"?"☾":"☀";try{localStorage.setItem("theme",t)}catch(e){}}
 // ===== Demo Bot (paper trading, fake money) =====
-let B={on:false,start:200,sl:2,tp:4,size:100,max:10,src:{dmi:1,key:1,ms:1,spot:1},adxOnly:1,trades:[],seen:{},seeded:false,id:0},BL={};
-try{const o=JSON.parse(localStorage.getItem("bot")||"null");if(o){B=Object.assign(B,o);B.src=Object.assign({dmi:1,key:1,ms:1,spot:1},o.src||{})}B.seeded=false}catch(e){}
+const BSRC=[["rv","RSI + VWAP"],["sb","Sweep & Break"],["ec","EMA 5/200 Cross"],["tb","Textbook Setup"],["scalp","Scalp Signals"],["swing","Swing Alerts"],["fib","Fibonacci"],["fib2","Fib 2"],["fscalp","Scalp Fib"],["cross","RSI × MA Cross"],["os","Oversold"],["x54","RSI 54"],["a52","Approaching 52"],["retest","RSI 70→52 Retest"],["conf","MTF Confluence"],["oi","Open Interest"]];
+let B={xs:{},on:false,start:200,sl:2,tp:4,size:100,max:10,src:{dmi:1,key:1,ms:1,spot:1},adxOnly:1,trades:[],seen:{},seeded:false,id:0},BL={};
+try{const o=JSON.parse(localStorage.getItem("bot")||"null");if(o){B=Object.assign(B,o);B.src=Object.assign({dmi:1,key:1,ms:1,spot:1},o.src||{});B.xs=Object.assign({},o.xs||{})}B.seeded=false}catch(e){}
 function botBal(){return B.start+B.trades.filter(t=>t.st==="closed").reduce((a,t)=>a+t.usd,0)}
 function botLocked(){return B.trades.filter(t=>t.st==="open").reduce((a,t)=>a+t.size,0)}
 function botSave(){try{localStorage.setItem("bot",JSON.stringify(B))}catch(e){}}
@@ -1191,6 +1194,23 @@ function botSignals(){const out=[],rw=getRows();
     const t=a.c30===null?a.ft:a.ft-(1+a.c30)*TFMS[tf];out.push({k:"k|"+x.s+"|"+tf+"|"+t,s:x.s,tf,src:"Key TF",long:true})})}
   if(B.src.ms){msRows(rw).forEach(x=>{const p=(S.tick[x.s]||{}).p;if(p===undefined||!(p>=x.m.zlo&&p<=x.m.zhi))return;out.push({k:"m|"+x.s+"|"+x.tf+"|"+x.m.conf,s:x.s,tf:x.tf,src:"Magical shorts",long:false})})}
   if(B.src.spot){spotRows(rw).forEach(x=>{out.push({k:"s|"+sk(x),s:x.s,tf:x.tf,src:"Spot",long:true})})}
+  const add=(src,k,x,long)=>out.push({k:k,s:x.s,tf:x.tf||"–",src,long:!!long}),on=id=>B.xs[id],run=(id,fn)=>{if(!on(id))return;try{fn()}catch(e){}};
+  run("rv",()=>rvRows(rw).forEach(x=>add("RSI+VWAP","rv|"+rvk(x),x,x.long)));
+  run("sb",()=>sbRows(rw).forEach(x=>add("Sweep&Break","sb|"+sbk(x),x,x.long)));
+  run("ec",()=>ecRows(rw).forEach(x=>add("EMA 5/200","ec|"+eck(x),{s:x.s,tf:x.tf},x.up)));
+  run("tb",()=>tbRows(rw).forEach(x=>add("Textbook","tb|"+tbk(x),x,x.long)));
+  run("scalp",()=>scalpRows(rw).forEach(x=>add("Scalp","sc|"+sck(x),x,x.long)));
+  run("swing",()=>swingRows(rw).forEach(x=>add("Swing","sw|"+wk(x),x,x.long)));
+  run("fib",()=>{const z=S.fbZ;S.fbZ="0.5-0.786";try{fibRows(rw).forEach(x=>add("Fibonacci","fb|"+fk(x),x,x.up))}finally{S.fbZ=z}});
+  run("fib2",()=>{const z=S.f2Z;S.f2Z="0.5-0.786";try{fib2Rows(rw).forEach(x=>add("Fib 2","f2|"+fk2(x),x,x.up))}finally{S.f2Z=z}});
+  run("fscalp",()=>fsRows(rw).forEach(x=>add("Scalp Fib","fs|"+fsk(x),x,x.up)));
+  run("cross",()=>crossRows(rw).forEach(x=>add("RSI×MA","xc|"+xkey(x),x,x.dir==="up")));
+  run("os",()=>rw.forEach(r=>TFS.forEach(tf=>{const a=r.d[tf];if(a&&S.tfOn[tf]&&a.rsi!==null&&a.rsi!==undefined&&a.rsi<=CFG.os1)add("Oversold","os|"+r.s+"|"+tf+"|"+a.ft,{s:r.s,tf},true)})));
+  run("x54",()=>rw.forEach(r=>TFS.forEach(tf=>{const a=r.d[tf];if(a&&S.tfOn[tf]&&a.x54)add("RSI 54","x54|"+r.s+"|"+tf+"|"+a.ft,{s:r.s,tf},true)})));
+  run("a52",()=>rw.forEach(r=>TFS.forEach(tf=>{const a=r.d[tf];if(a&&S.tfOn[tf]&&a.had&&a.live>=CFG.lvl&&a.live<=CFG.lvl+3&&a.live<a.rsi)add("Approaching 52","a52|"+r.s+"|"+tf+"|"+a.ft,{s:r.s,tf},true)})));
+  run("retest",()=>retestRows(rw).forEach(x=>add("Retest","rt|"+x.s+"|"+x.tf+"|"+x.a.ft,x,true)));
+  run("conf",()=>confRows(rw).forEach(x=>add("Confluence","cf|"+x.s+"|"+x.hits.join(","),{s:x.s,tf:x.hits[0]},true)));
+  run("oi",()=>oiRows().forEach(x=>{if(x.bias)add("Open Interest","oi|"+x.s+"|"+x.rd+"|"+S.oiW,{s:x.s,tf:S.oiW},x.bias==="L")}));
   return out}
 function botScan(){if(!B.on)return;const sg=botSignals(),now=Date.now();
   if(!B.seeded){sg.forEach(x=>{B.seen[x.k]=now});B.seeded=true;botSave();return}
@@ -1227,12 +1247,17 @@ function renderBot(auto){
    '<div class="cards"><div class="card"><small>Bot</small><b class="'+(B.on?"up":"mu")+'">'+(B.on?"ON":"OFF")+'</b></div><div class="card"><small>Open trades</small><b>'+op.length+'</b></div><div class="card"><small>Closed trades</small><b>'+cl.length+'</b></div><div class="card"><small>Win rate</small><b>'+(cl.length?Math.round(win/cl.length*100)+"%":"–")+'</b></div><div class="card"><small>Closed P/L (fake $)</small><b class="'+cls(tot)+'">'+sgn(tot)+'</b></div><div class="card"><small>Open P/L (fake $)</small><b class="'+cls(opn)+'">'+sgn(opn)+'</b></div></div>'+
    '<div class="add" style="flex-wrap:wrap;align-items:center"><button id="bon" style="background:'+(B.on?"var(--dn)":"var(--up)")+'">'+(B.on?"Stop bot":"Start bot")+'</button>'+inp("start","Start balance $")+inp("sl","Stop loss %")+inp("tp","Take profit %")+inp("size","Trade size $")+inp("max","Max open trades")+'</div>'+
    '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">SIGNALS</span>'+chip("dmi","-DMI (-DI + ADX)")+chip("key","Key Timeframe (long)")+chip("ms","Magical shorts (short)")+chip("spot","Spot Signals (long)")+'<label><input type="checkbox" id="bax"'+(B.adxOnly?" checked":"")+'> -DMI: only when ADX is rising (strong)</label><button id="brs" class="tfb">Reset all trades</button></div>'+
-   '<div class="rule">Rules: -DMI LONG/SHORT = the -DI cross of the -DMI tab (uses the timeframes you switched on in the scanner). Key Timeframe = LONG when RSI claims '+CFG.os1+' on the key timeframe. Magical shorts = SHORT when price enters the short zone. Spot Signals = LONG from the Spot Signals tab (uses its strength setting). Only signals that appear AFTER you press Start are traded. One open trade per coin. Each trade uses its size from your fake balance (start balance default $200). If the free balance is smaller than the trade size, the signal is skipped. Fills use the live price, with no fees or slippage, so real results would be a bit worse. The price is checked every 20 seconds, so a fast spike can be missed.</div>'+
+   '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">MORE TABS</span>'+BSRC.map(x=>'<button class="tfb'+(B.xs[x[0]]?" on":"")+'" data-bx="'+x[0]+'">'+x[1]+'</button>').join("")+'<button class="tfb" id="bxall">All on</button><button class="tfb" id="bxoff">All off</button></div>'+
+   '<h3>Result by signal</h3><div class="tw" style="margin-bottom:16px"><table><thead><tr>'+["Signal","Closed","Win rate","P/L $","Open"].map(h=>'<th style="cursor:default">'+h+'</th>').join("")+'</tr></thead><tbody>'+(()=>{const m={};B.trades.forEach(t=>{const o=m[t.src]=m[t.src]||{c:0,w:0,u:0,o:0};if(t.st==="closed"){o.c++;o.u+=t.usd;if(t.usd>0)o.w++}else o.o++});const ks=Object.keys(m).sort((a,b)=>m[b].u-m[a].u);return ks.length?ks.map(k=>'<tr><td style="text-align:left"><b>'+k+'</b></td><td>'+m[k].c+'</td><td>'+(m[k].c?Math.round(m[k].w/m[k].c*100)+"%":"–")+'</td><td class="'+cls(m[k].u)+'">'+sgn(m[k].u)+'</td><td>'+m[k].o+'</td></tr>').join(""):'<tr><td colspan="5" class="empty">No trades yet.</td></tr>'})()+'</tbody></table></div>'+
+   '<div class="rule">Rules: -DMI LONG/SHORT = the -DI cross of the -DMI tab (uses the timeframes you switched on in the scanner). Key Timeframe = LONG when RSI claims '+CFG.os1+' on the key timeframe. Magical shorts = SHORT when price enters the short zone. Spot Signals = LONG from the Spot Signals tab (uses its strength setting). MORE TABS = the other scanner tabs, each with the same rules and settings as its own tab (Fibonacci tabs use the 0.5 to 0.786 zone only). Oversold, RSI 54, Approaching 52, Retest and Confluence are traded LONG. Every trade uses the Stop loss % and Take profit % above, not the levels of the tab itself. Only signals that appear AFTER you press Start are traded. One open trade per coin. Each trade uses its size from your fake balance (start balance default $200). If the free balance is smaller than the trade size, the signal is skipped. Fills use the live price, with no fees or slippage, so real results would be a bit worse. The price is checked every 20 seconds, so a fast spike can be missed.</div>'+
    '<h3>Open trades</h3><div class="tw" style="margin-bottom:16px"><table><thead><tr>'+["Coin","TF","Signal","Side","Entry","Now","Stop loss","Take profit","P/L %","P/L $","Opened (PKT)"].map(h=>'<th style="cursor:default">'+h+'</th>').join("")+'</tr></thead><tbody>'+(op.length?op.map(t=>{const q=botPnl(t);return'<tr class="r" data-s="'+t.s+'"><td><b>'+t.s.replace("USDT","")+'</b><span class="mu">/USDT</span></td><td><span class="b">'+tfl(t.tf)+'</span></td><td class="mu">'+t.src+'</td><td>'+(t.long?'<span class="b up">▲ LONG</span>':'<span class="b dn">▼ SHORT</span>')+'</td><td>'+g6(t.en)+'</td><td>'+(BL[t.s]?g6(BL[t.s]):"–")+'</td><td class="dn">'+g6(t.sl)+'</td><td class="up">'+g6(t.tp)+'</td><td class="'+(q?cls(q.pct):"mu")+'">'+(q?sgn(q.pct)+"%":"–")+'</td><td class="'+(q?cls(q.usd):"mu")+'">'+(q?sgn(q.usd):"–")+'</td><td>'+fmtT(t.t)+'</td></tr>'}).join(""):'<tr><td colspan="11" class="empty">'+(B.on?"No open trades. Waiting for a new signal…":"Bot is off. Press Start bot.")+'</td></tr>')+'</tbody></table></div>'+
    '<h3>Closed trades</h3><div class="tw"><table><thead><tr>'+["Coin","TF","Signal","Side","Entry","Exit","Result","P/L %","P/L $","Opened (PKT)","Closed (PKT)"].map(h=>'<th style="cursor:default">'+h+'</th>').join("")+'</tr></thead><tbody>'+(cl.length?cl.slice(0,100).map(t=>'<tr class="r" data-s="'+t.s+'"><td><b>'+t.s.replace("USDT","")+'</b><span class="mu">/USDT</span></td><td><span class="b">'+tfl(t.tf)+'</span></td><td class="mu">'+t.src+'</td><td>'+(t.long?'<span class="b up">▲ LONG</span>':'<span class="b dn">▼ SHORT</span>')+'</td><td>'+g6(t.en)+'</td><td>'+g6(t.ex)+'</td><td class="'+(t.usd>=0?"up":"dn")+'">'+t.why+'</td><td class="'+cls(t.pct)+'">'+sgn(t.pct)+'%</td><td class="'+cls(t.usd)+'">'+sgn(t.usd)+'</td><td>'+fmtT(t.t)+'</td><td>'+fmtT(t.xt)+'</td></tr>').join(""):'<tr><td colspan="11" class="empty">No closed trades yet.</td></tr>')+'</tbody></table></div>';
   $("bon").onclick=()=>{B.on=!B.on;B.seeded=false;botSave();if(B.on)botScan();renderBot()};
   $("page").querySelectorAll("[data-bk]").forEach(i=>i.onchange=()=>{const v=+i.value;if(v>0){B[i.dataset.bk]=v;botSave()}renderBot()});
   $("page").querySelectorAll("[data-bs]").forEach(b=>b.onclick=()=>{B.src[b.dataset.bs]=B.src[b.dataset.bs]?0:1;botSave();renderBot()});
+  $("page").querySelectorAll("[data-bx]").forEach(b=>b.onclick=()=>{B.xs[b.dataset.bx]=B.xs[b.dataset.bx]?0:1;B.seeded=false;botSave();renderBot()});
+  $("bxall").onclick=()=>{BSRC.forEach(x=>B.xs[x[0]]=1);B.seeded=false;botSave();renderBot()};
+  $("bxoff").onclick=()=>{B.xs={};B.seeded=false;botSave();renderBot()};
   $("bax").onchange=e=>{B.adxOnly=e.target.checked?1:0;botSave();renderBot()};
   $("brs").onclick=()=>{if(confirm("Delete all demo trades?")){B.trades=[];B.seen={};B.seeded=false;botSave();renderBot()}};
   $("page").querySelectorAll("tr.r").forEach(tr=>tr.onclick=()=>{location.hash="#coin/"+tr.dataset.s})}
@@ -1255,6 +1280,87 @@ async function renderPsx(a){coinStop();let sym="OGDC";try{const d=decodeURICompo
     tvEmbed($("psxT"),"embed-widget-technical-analysis.js",{interval:iv==="D"?"1D":iv==="W"?"1W":iv==="60"?"1h":iv==="240"?"4h":"15m",width:"100%",isTransparent:false,height:420,symbol:"PSX:"+sym,showIntervalTabs:true,displayMode:"single",locale:"en",colorTheme:th});
     await tvLoad();new TradingView.widget({container_id:"psxC",autosize:true,symbol:"PSX:"+sym,interval:iv,timezone:"Asia/Karachi",theme:th,style:"1",locale:"en",toolbar_bg:dark?"#12161d":"#ffffff",backgroundColor:dark?"#0b0e13":"#ffffff",enable_publishing:false,allow_symbol_change:true,hide_side_toolbar:false,withdateranges:true,studies:["RSI@tv-basicstudies"]})}
   catch(e){const m=$("psxMsg");if(m)m.textContent="TradingView could not load here (blocked network or ad blocker). Try another network or turn the blocker off."}}
+// ===== Whale tracker (Hyperliquid positions + Etherscan transfers) =====
+const WH={w:{},ok:0,fail:0,busy:false,ts:0,err:"",view:"pos",rank:"av",n:30,minUsd:500000,side:"all",coin:"",timer:null,lbOk:false};
+const ES={txs:[],busy:false,err:"",ethMin:100,usdMin:1000000,other:false,ts:0};
+function lsg(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function lss(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function sAddr(a){return a?a.slice(0,6)+"…"+a.slice(-4):""}
+function mUsd(x){const a=Math.abs(x),sg=x<0?"-":"";return sg+"$"+(a>=1e9?(a/1e9).toFixed(2)+"B":a>=1e6?(a/1e6).toFixed(2)+"M":a>=1e3?(a/1e3).toFixed(1)+"K":a.toFixed(0))}
+async function jpost(url,body){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:c.signal});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function whLoad(){if(WH.busy)return;WH.busy=true;WH.err="";WH.ok=0;WH.fail=0;whStatus("Loading the leaderboard…");
+  let addrs=[];const names={};
+  try{const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);const r=await fetch("https://stats-data.hyperliquid.xyz/Mainnet/leaderboard",{signal:c.signal});clearTimeout(t);if(!r.ok)throw new Error("HTTP "+r.status);const lb=await r.json(),rows=(lb.leaderboardRows||[]).slice();
+    const pf=(r,w)=>{const p=(r.windowPerformances||[]).find(x=>x[0]===w);return p&&p[1]?+p[1].pnl:0};
+    rows.forEach(r=>{WH.w[r.ethAddress]=Object.assign(WH.w[r.ethAddress]||{},{addr:r.ethAddress,av:+r.accountValue||0,pm:pf(r,"month"),pa:pf(r,"allTime"),name:r.displayName||""})});
+    rows.sort((a,b)=>WH.rank==="pm"?pf(b,"month")-pf(a,"month"):WH.rank==="pa"?pf(b,"allTime")-pf(a,"allTime"):(+b.accountValue)-(+a.accountValue));
+    addrs=rows.slice(0,WH.n).map(r=>r.ethAddress);WH.lbOk=true}
+  catch(e){WH.lbOk=false;WH.err="Could not load the Hyperliquid leaderboard ("+e.message+"). Your own wallets below still work."}
+  lsg("whCustom",[]).forEach(a=>{if(!addrs.includes(a))addrs.push(a)});
+  let i=0;const run=async()=>{while(i<addrs.length){const a=addrs[i++];try{const d=await jpost("https://api.hyperliquid.xyz/info",{type:"clearinghouseState",user:a});
+      const pos=(d.assetPositions||[]).map(x=>x.position).filter(p=>p&&+p.szi!==0).map(p=>({coin:p.coin,side:+p.szi>0?"LONG":"SHORT",usd:Math.abs(+p.positionValue),entry:+p.entryPx,liq:p.liquidationPx?+p.liquidationPx:null,lev:p.leverage?+p.leverage.value:0,upnl:+p.unrealizedPnl,roe:+p.returnOnEquity}));
+      const w=WH.w[a]=Object.assign(WH.w[a]||{addr:a,pm:0,pa:0,name:""},{pos,av:+(d.marginSummary||{}).accountValue||(WH.w[a]||{}).av||0,live:true});WH.ok++}catch(e){WH.fail++}
+    whStatus("Reading wallets… "+(WH.ok+WH.fail)+" / "+addrs.length)}};
+  await Promise.all([run(),run(),run(),run()]);WH.list=addrs;WH.busy=false;WH.ts=Date.now();whRender()}
+function whStatus(t){const e=$("whSt");if(e)e.textContent=t}
+function whRows(){const out=[];(WH.list||[]).forEach(a=>{const w=WH.w[a];if(w&&w.pos)w.pos.forEach(p=>out.push(Object.assign({addr:a,name:w.name},p)))});return out}
+function whRender(){const b=$("whBody");if(!b)return;whStatus((WH.err?WH.err+" ":"")+(WH.ts?"Updated "+agoT(WH.ts)+" · "+WH.ok+" wallets read"+(WH.fail?", "+WH.fail+" failed":""):""));
+  const rows=whRows(),lk=a=>'<a class="mu" target="_blank" rel="noopener" href="https://hypurrscan.io/address/'+a+'">'+sAddr(a)+'</a> <a class="mu" target="_blank" rel="noopener" href="https://intel.arkm.com/explorer/address/'+a+'">Arkham</a>';
+  if(WH.view==="agg"){const m={};rows.forEach(p=>{const c=m[p.coin]=m[p.coin]||{coin:p.coin,L:0,S:0,nl:0,ns:0};if(p.side==="LONG"){c.L+=p.usd;c.nl++}else{c.S+=p.usd;c.ns++}});
+    const l=Object.values(m).sort((a,b)=>(b.L+b.S)-(a.L+a.S));
+    b.innerHTML='<table><thead><tr><th>Coin</th><th>Whale longs</th><th>Whale shorts</th><th>Net</th><th>Long share</th><th>Wallets (L / S)</th></tr></thead><tbody>'+(l.length?l.map(c=>{const t=c.L+c.S,ls=t?c.L/t*100:0;return'<tr><td><b>'+c.coin+'</b></td><td class="up">'+mUsd(c.L)+'</td><td class="dn">'+mUsd(c.S)+'</td><td class="'+(c.L>=c.S?"up":"dn")+'">'+(c.L>=c.S?"+":"")+mUsd(c.L-c.S)+'</td><td>'+ls.toFixed(0)+'% long</td><td class="mu">'+c.nl+' / '+c.ns+'</td></tr>'}).join(""):'<tr><td colspan="6" class="empty">'+(WH.busy?"Loading…":"No data yet. Press Refresh.")+'</td></tr>')+'</tbody></table>';return}
+  if(WH.view==="wal"){const l=(WH.list||[]).map(a=>WH.w[a]).filter(Boolean);
+    b.innerHTML='<table><thead><tr><th>Wallet</th><th>Account value</th><th>30-day PnL</th><th>All-time PnL</th><th>Open positions</th><th>Total position size</th><th>Net bias</th></tr></thead><tbody>'+(l.length?l.map(w=>{const ps=w.pos||[],tot=ps.reduce((x,p)=>x+p.usd,0),net=ps.reduce((x,p)=>x+(p.side==="LONG"?p.usd:-p.usd),0);return'<tr><td>'+(w.name?w.name+" · ":"")+lk(w.addr)+'</td><td>'+mUsd(w.av)+'</td><td class="'+(w.pm>=0?"up":"dn")+'">'+mUsd(w.pm)+'</td><td class="'+(w.pa>=0?"up":"dn")+'">'+mUsd(w.pa)+'</td><td>'+ps.length+'</td><td>'+mUsd(tot)+'</td><td class="'+(net>=0?"up":"dn")+'">'+(net>=0?"LONG ":"SHORT ")+mUsd(Math.abs(net))+'</td></tr>'}).join(""):'<tr><td colspan="7" class="empty">No data yet.</td></tr>')+'</tbody></table>';return}
+  let l=rows.filter(p=>p.usd>=WH.minUsd&&(WH.side==="all"||p.side===WH.side)&&(!WH.coin||p.coin.toUpperCase().includes(WH.coin.toUpperCase())));l.sort((a,b)=>b.usd-a.usd);
+  b.innerHTML='<table><thead><tr><th>Wallet</th><th>Coin</th><th>Side</th><th>Position size</th><th>Entry price</th><th>Liquidation price</th><th>Leverage</th><th>Unrealized PnL</th><th>Return on equity</th></tr></thead><tbody>'+(l.length?l.slice(0,300).map(p=>'<tr><td>'+(p.name?p.name+" · ":"")+lk(p.addr)+'</td><td><b>'+p.coin+'</b></td><td><span class="b '+(p.side==="LONG"?"up":"dn")+'">'+(p.side==="LONG"?"▲ LONG":"▼ SHORT")+'</span></td><td>'+mUsd(p.usd)+'</td><td>'+g6(p.entry)+'</td><td class="mu">'+(p.liq?g6(p.liq):"-")+'</td><td>'+p.lev+'x</td><td class="'+(p.upnl>=0?"up":"dn")+'">'+mUsd(p.upnl)+'</td><td class="'+(p.roe>=0?"up":"dn")+'">'+(p.roe*100).toFixed(1)+'%</td></tr>').join(""):'<tr><td colspan="9" class="empty">'+(WH.busy?"Loading…":WH.ts?"No position matches these filters.":"No data yet. Press Refresh.")+'</td></tr>')+'</tbody></table>'}
+const EWK=["USDT","USDC","DAI","FDUSD","USDE","PYUSD","TUSD"];
+async function esGet(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function esLoad(){if(ES.busy)return;const key=lsg("esKey","");ES.err="";const watch=lsg("esWatch",ES0);ES.busy=true;ES.txs=[];esRender();
+  if(!key){const push=(w,ts,out,sym,amt,other,hash,usd)=>ES.txs.push({ts,w:w.l,wa:w.a,out,sym,amt,other,hash,usd});
+    for(const w of watch){const me=w.a.toLowerCase();
+      try{const j=await esGet("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/transactions");
+        (j.items||[]).forEach(t=>{if(t.status&&t.status!=="ok")return;const v=+t.value/1e18,out=((t.from||{}).hash||"").toLowerCase()===me;if(v>=ES.ethMin)push(w,Date.parse(t.timestamp),out,"ETH",v,out?(t.to||{}).hash:(t.from||{}).hash,t.hash,null)})}
+      catch(e){ES.err="Blockscout request failed ("+e.message+")."}
+      try{const j=await esGet("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/token-transfers?type=ERC-20");
+        (j.items||[]).forEach(t=>{const tk=t.token||{},sy=(tk.symbol||"").toUpperCase(),dec=+((t.total||{}).decimals||tk.decimals)||0,v=+((t.total||{}).value||0)/Math.pow(10,dec),out=((t.from||{}).hash||"").toLowerCase()===me,o=out?(t.to||{}).hash:(t.from||{}).hash,ts=Date.parse(t.timestamp),h=t.tx_hash||t.transaction_hash;
+          if(EWK.includes(sy)){if(v>=ES.usdMin)push(w,ts,out,sy,v,o,h,v)}else if(sy==="WETH"){if(v>=ES.ethMin)push(w,ts,out,sy,v,o,h,null)}else if(ES.other)push(w,ts,out,sy||"token",v,o,h,null)})}
+      catch(e){ES.err="Blockscout request failed ("+e.message+")."}
+      await new Promise(r=>setTimeout(r,300))}
+    ES.busy=false;ES.ts=Date.now();ES.txs.sort((a,b)=>b.ts-a.ts);esRender();return}
+  for(const w of watch){for(const act of["txlist","tokentx"]){try{const j=await esGet("https://api.etherscan.io/v2/api?chainid=1&module=account&action="+act+"&address="+w.a+"&startblock=0&endblock=99999999&page=1&offset="+(act==="txlist"?30:60)+"&sort=desc&apikey="+encodeURIComponent(key));
+        if(j.status!=="1"){if(typeof j.result==="string"&&!/No transactions/i.test(j.result)){ES.err=j.result;}continue}
+        j.result.forEach(t=>{const me=w.a.toLowerCase(),out=(t.from||"").toLowerCase()===me,other=out?t.to:t.from;
+          if(act==="txlist"){if(t.isError==="1")return;const v=+t.value/1e18;if(v>=ES.ethMin)ES.txs.push({ts:+t.timeStamp*1000,w:w.l,wa:w.a,out,sym:"ETH",amt:v,other,hash:t.hash,usd:null})}
+          else{const dec=+t.tokenDecimal||0,v=+t.value/Math.pow(10,dec),sy=(t.tokenSymbol||"").toUpperCase();
+            if(EWK.includes(sy)){if(v>=ES.usdMin)ES.txs.push({ts:+t.timeStamp*1000,w:w.l,wa:w.a,out,sym:sy,amt:v,other,hash:t.hash,usd:v})}
+            else if(sy==="WETH"){if(v>=ES.ethMin)ES.txs.push({ts:+t.timeStamp*1000,w:w.l,wa:w.a,out,sym:sy,amt:v,other,hash:t.hash,usd:null})}
+            else if(ES.other)ES.txs.push({ts:+t.timeStamp*1000,w:w.l,wa:w.a,out,sym:sy||"token",amt:v,other,hash:t.hash,usd:null})}})}
+      catch(e){ES.err="Etherscan request failed ("+e.message+")."}
+      await new Promise(r=>setTimeout(r,260))}}
+  ES.busy=false;ES.ts=Date.now();ES.txs.sort((a,b)=>b.ts-a.ts);esRender()}
+const ES0=[{a:"0x28C6c06298d514Db089934071355E5743bf21d60",l:"Binance 14"},{a:"0xF977814e90dA44bFA03b6295A0616a897441aceC",l:"Binance 8"},{a:"0x71660c4005BA85c37ccec55d0C4493E66Fe775d3",l:"Coinbase 1"},{a:"0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",l:"vitalik.eth"}];
+function esRender(){const b=$("whBody");if(!b)return;const watch=lsg("esWatch",ES0),names={};watch.forEach(w=>names[w.a.toLowerCase()]=w.l);
+  const nm=a=>a?(names[a.toLowerCase()]||sAddr(a)):"";
+  b.innerHTML='<div class="card" style="margin-bottom:10px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="mu">Etherscan API key (optional)</span><input id="esKey" type="password" placeholder="paste free key" style="min-width:220px" value="'+(lsg("esKey","")?"••••••••••":"")+'"><button class="tfb" id="esSave">Save key</button><span class="mu">Min ETH</span><input id="esEth" type="number" value="'+ES.ethMin+'" style="width:90px"><span class="mu">Min stablecoin $</span><input id="esUsd" type="number" value="'+ES.usdMin+'" style="width:120px"><label><input type="checkbox" id="esOth"'+(ES.other?" checked":"")+'> Show other tokens (any size)</label><button class="tfb on" id="esGo">Load transfers</button></div>'
+   +'<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px"><span class="mu">Watched wallets</span>'+watch.map((w,i)=>'<span class="b" style="background:var(--panel2)">'+w.l+' <a href="#whale" data-del="'+i+'" class="mu">✕</a></span>').join("")+'<input id="esA" placeholder="0x address" style="min-width:300px"><input id="esL" placeholder="name" style="width:130px"><button class="tfb" id="esAdd">Add wallet</button></div>'
+   +'<p class="sub" style="margin:8px 0 0">No key? Leave the box empty and the free Blockscout service is used instead. A key is optional and only saved in this browser. Ethereum only. Arkham and Lookonchain have no free open data feed, so use the links below.</p></div>'
+   +'<div class="mu" style="margin-bottom:8px">'+(ES.err?'<span class="dn">'+ES.err+'</span> ':"")+(ES.busy?"Loading…":ES.ts?"Updated "+agoT(ES.ts):"")+' · Open: <a class="mu" target="_blank" rel="noopener" href="https://intel.arkm.com/">Arkham Intelligence</a> · <a class="mu" target="_blank" rel="noopener" href="https://x.com/lookonchain">Lookonchain on X</a> · <a class="mu" target="_blank" rel="noopener" href="https://etherscan.io/accounts/label/exchange">Etherscan exchange wallets</a> · <a class="mu" target="_blank" rel="noopener" href="https://whale-alert.io/">Whale Alert</a></div>'
+   +'<table><thead><tr><th>Time</th><th>Wallet</th><th>Move</th><th>Amount</th><th>Other side</th><th>Transaction</th></tr></thead><tbody>'+(ES.txs.length?ES.txs.slice(0,200).map(t=>'<tr><td>'+fmtT(t.ts)+' <span class="mu">'+agoT(t.ts)+'</span></td><td>'+t.w+'</td><td><span class="b '+(t.out?"dn":"up")+'">'+(t.out?"▼ SENT OUT":"▲ RECEIVED")+'</span></td><td><b>'+(t.amt>=100?t.amt.toLocaleString(undefined,{maximumFractionDigits:0}):t.amt.toFixed(3))+'</b> '+t.sym+'</td><td class="mu">'+nm(t.other)+'</td><td><a class="mu" target="_blank" rel="noopener" href="https://etherscan.io/tx/'+t.hash+'">'+t.hash.slice(0,10)+'…</a></td></tr>').join(""):'<tr><td colspan="6" class="empty">'+(ES.busy?"Loading…":"No big transfers loaded yet. Press Load transfers (a key is optional).")+'</td></tr>')+'</tbody></table>';
+  $("esSave").onclick=()=>{const v=$("esKey").value.trim();if(v&&!v.startsWith("•"))lss("esKey",v);esRender()};
+  $("esEth").onchange=e=>ES.ethMin=+e.target.value||0;$("esUsd").onchange=e=>ES.usdMin=+e.target.value||0;$("esOth").onchange=e=>ES.other=e.target.checked;
+  $("esGo").onclick=()=>{const v=$("esKey").value.trim();if(v&&!v.startsWith("•"))lss("esKey",v);ES.ethMin=+$("esEth").value||0;ES.usdMin=+$("esUsd").value||0;esLoad()};
+  $("esAdd").onclick=()=>{const a=$("esA").value.trim();if(/^0x[a-fA-F0-9]{40}$/.test(a)){const w=lsg("esWatch",ES0);w.push({a,l:$("esL").value.trim()||sAddr(a)});lss("esWatch",w);esRender()}};
+  b.querySelectorAll("[data-del]").forEach(x=>x.onclick=e=>{e.preventDefault();const w=lsg("esWatch",ES0);w.splice(+x.dataset.del,1);lss("esWatch",w);esRender()})}
+function whCtl(){const v=WH.view;return'<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">'
+   +[["pos","Whale positions"],["agg","Longs vs shorts by coin"],["wal","Wallets"],["chain","Coin transfers (Etherscan)"]].map(x=>'<button class="tfb'+(v===x[0]?" on":"")+'" data-v="'+x[0]+'">'+x[1]+'</button>').join("")
+   +(v==="chain"?"":'<button class="tfb" id="whRef">Refresh</button><span class="mu">Rank wallets by</span><select id="whRk" style="'+SEL+'"><option value="av"'+(WH.rank==="av"?" selected":"")+'>Account size</option><option value="pm"'+(WH.rank==="pm"?" selected":"")+'>30-day profit</option><option value="pa"'+(WH.rank==="pa"?" selected":"")+'>All-time profit</option></select><span class="mu">Top</span><select id="whN" style="'+SEL+'">'+[20,30,50,80].map(n=>'<option'+(WH.n===n?" selected":"")+'>'+n+'</option>').join("")+'</select>'
+   +(v==="pos"?'<span class="mu">Min size</span><select id="whMin" style="'+SEL+'">'+[[0,"any"],[100000,"$100K"],[500000,"$500K"],[1000000,"$1M"],[5000000,"$5M"]].map(o=>'<option value="'+o[0]+'"'+(WH.minUsd===o[0]?" selected":"")+'>'+o[1]+'</option>').join("")+'</select><select id="whSd" style="'+SEL+'"><option value="all">Long + Short</option><option value="LONG"'+(WH.side==="LONG"?" selected":"")+'>Long only</option><option value="SHORT"'+(WH.side==="SHORT"?" selected":"")+'>Short only</option></select><input id="whCoin" placeholder="coin e.g. BTC" style="width:110px" value="'+WH.coin+'">':""))+'</div>'}
+function renderWhale(){coinStop();clearInterval(WH.timer);
+  $("page").innerHTML='<h2>Whale Tracker</h2><p class="sub">Open positions of the biggest Hyperliquid traders (this data is public on-chain), and big coin moves on Ethereum from Etherscan. Whales hedge and use many wallets, so this is information, not a signal.</p><div id="whCtl">'+whCtl()+'</div><div class="mu" id="whSt" style="margin-bottom:8px"></div><div style="overflow:auto" id="whBody"></div>';
+  const wire=()=>{$("whCtl").querySelectorAll("button[data-v]").forEach(x=>x.onclick=()=>{WH.view=x.dataset.v;$("whCtl").innerHTML=whCtl();wire();if(WH.view==="chain"){esRender()}else{whRender();if(!WH.ts&&!WH.busy)whLoad()}});
+    const r=$("whRef");if(r)r.onclick=()=>whLoad();const rk=$("whRk");if(rk)rk.onchange=e=>{WH.rank=e.target.value;whLoad()};const n=$("whN");if(n)n.onchange=e=>{WH.n=+e.target.value;whLoad()};
+    const m=$("whMin");if(m)m.onchange=e=>{WH.minUsd=+e.target.value;whRender()};const sd=$("whSd");if(sd)sd.onchange=e=>{WH.side=e.target.value;whRender()};const c=$("whCoin");if(c)c.oninput=e=>{WH.coin=e.target.value.trim();whRender()}};
+  wire();if(WH.view==="chain"){esRender()}else{whRender();if(!WH.ts&&!WH.busy)whLoad();WH.timer=setInterval(()=>{if(route().p==="whale"&&WH.view!=="chain"&&!WH.busy)whLoad();else if(route().p!=="whale")clearInterval(WH.timer)},120000)}}
 // ===== router =====
 function route(){const h=(location.hash||"#scanner").slice(1).split("/");return{p:h[0]||"scanner",a:h[1]}}
 function go(){const r=route();
@@ -1262,6 +1368,7 @@ function go(){const r=route();
   if(r.p!=="coin")coinStop();
   if(r.p==="coin"&&r.a){$("crumb").textContent="Coins / "+r.a;renderCoin(r.a)}
   else if(r.p==="dominance"){$("crumb").textContent="Dominance / "+(r.a?decodeURIComponent(r.a):"BTC.D");renderDom(r.a)}
+  else if(r.p==="whale"){$("crumb").textContent="Whales / Tracker";renderWhale()}
   else if(r.p==="psx"){$("crumb").textContent="PSX Stocks / TradingView";renderPsx(r.a)}
   else if(r.p==="funding"){$("crumb").textContent="Scanner / Funding Rates";renderFunding();wxLoad()}
   else if(r.p==="recovery"){$("crumb").textContent="Altcoins / Recovery Report";renderRecovery();if(!S.list.length)scan()}
