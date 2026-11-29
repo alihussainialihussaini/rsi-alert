@@ -1315,17 +1315,18 @@ function whRender(){const b=$("whBody");if(!b)return;whStatus((WH.err?WH.err+" "
   b.innerHTML='<table><thead><tr><th>Wallet</th><th>Coin</th><th>Side</th><th>Position size</th><th>Entry price</th><th>Liquidation price</th><th>Leverage</th><th>Unrealized PnL</th><th>Return on equity</th></tr></thead><tbody>'+(l.length?l.slice(0,300).map(p=>'<tr><td>'+(p.name?p.name+" · ":"")+lk(p.addr)+'</td><td><b>'+p.coin+'</b></td><td><span class="b '+(p.side==="LONG"?"up":"dn")+'">'+(p.side==="LONG"?"▲ LONG":"▼ SHORT")+'</span></td><td>'+mUsd(p.usd)+'</td><td>'+g6(p.entry)+'</td><td class="mu">'+(p.liq?g6(p.liq):"-")+'</td><td>'+p.lev+'x</td><td class="'+(p.upnl>=0?"up":"dn")+'">'+mUsd(p.upnl)+'</td><td class="'+(p.roe>=0?"up":"dn")+'">'+(p.roe*100).toFixed(1)+'%</td></tr>').join(""):'<tr><td colspan="9" class="empty">'+(WH.busy?"Loading…":WH.ts?"No position matches these filters.":"No data yet. Press Refresh.")+'</td></tr>')+'</tbody></table>'}
 const EWK=["USDT","USDC","DAI","FDUSD","USDE","PYUSD","TUSD"];
 async function esGet(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json()}finally{clearTimeout(t)}}
-async function esLoad(){if(ES.busy)return;const key=lsg("esKey","");ES.err="";const watch=lsg("esWatch",ES0);ES.busy=true;ES.txs=[];esRender();
+async function esGetR(u){let e0;for(let i=0;i<3;i++){try{return await esGet(u)}catch(e){e0=e;await new Promise(r=>setTimeout(r,1500*(i+1)))}}throw e0}
+async function esLoad(){if(ES.busy)return;const key=lsg("esKey","");ES.err="";ES.bad=[];const watch=lsg("esWatch",ES0);ES.busy=true;ES.txs=[];esRender();
   if(!key){const push=(w,ts,out,sym,amt,other,hash,usd)=>ES.txs.push({ts,w:w.l,wa:w.a,out,sym,amt,other,hash,usd});
     for(const w of watch){const me=w.a.toLowerCase();
-      try{const j=await esGet("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/transactions");
+      try{const j=await esGetR("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/transactions");
         (j.items||[]).forEach(t=>{if(t.status&&t.status!=="ok")return;const v=+t.value/1e18,out=((t.from||{}).hash||"").toLowerCase()===me;if(v>=ES.ethMin)push(w,Date.parse(t.timestamp),out,"ETH",v,out?(t.to||{}).hash:(t.from||{}).hash,t.hash,null)})}
-      catch(e){ES.err="Blockscout request failed ("+e.message+")."}
-      try{const j=await esGet("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/token-transfers?type=ERC-20");
+      catch(e){ES.err="Blockscout could not load: "+(ES.bad=(ES.bad||[]).concat([w.l]).filter((x,i,a)=>a.indexOf(x)===i)).join(", ")+" ("+e.message+", tried 3 times). Tap Load transfers again in a minute."}
+      try{const j=await esGetR("https://eth.blockscout.com/api/v2/addresses/"+w.a+"/token-transfers?type=ERC-20");
         (j.items||[]).forEach(t=>{const tk=t.token||{},sy=(tk.symbol||"").toUpperCase(),dec=+((t.total||{}).decimals||tk.decimals)||0,v=+((t.total||{}).value||0)/Math.pow(10,dec),out=((t.from||{}).hash||"").toLowerCase()===me,o=out?(t.to||{}).hash:(t.from||{}).hash,ts=Date.parse(t.timestamp),h=t.tx_hash||t.transaction_hash;
           if(EWK.includes(sy)){if(v>=ES.usdMin)push(w,ts,out,sy,v,o,h,v)}else if(sy==="WETH"){if(v>=ES.ethMin)push(w,ts,out,sy,v,o,h,null)}else if(ES.other)push(w,ts,out,sy||"token",v,o,h,null)})}
-      catch(e){ES.err="Blockscout request failed ("+e.message+")."}
-      await new Promise(r=>setTimeout(r,300))}
+      catch(e){ES.err="Blockscout could not load: "+(ES.bad=(ES.bad||[]).concat([w.l]).filter((x,i,a)=>a.indexOf(x)===i)).join(", ")+" ("+e.message+", tried 3 times). Tap Load transfers again in a minute."}
+      await new Promise(r=>setTimeout(r,1000))}
     ES.busy=false;ES.ts=Date.now();ES.txs.sort((a,b)=>b.ts-a.ts);esRender();return}
   for(const w of watch){for(const act of["txlist","tokentx"]){try{const j=await esGet("https://api.etherscan.io/v2/api?chainid=1&module=account&action="+act+"&address="+w.a+"&startblock=0&endblock=99999999&page=1&offset="+(act==="txlist"?30:60)+"&sort=desc&apikey="+encodeURIComponent(key));
         if(j.status!=="1"){if(typeof j.result==="string"&&!/No transactions/i.test(j.result)){ES.err=j.result;}continue}
