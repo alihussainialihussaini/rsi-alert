@@ -98,6 +98,7 @@ tr.nw td{background:var(--onbg)}tr.nw td:first-child{box-shadow:inset 3px 0 0 va
   <a class="nav" data-r="macro" href="#macro">Commodities &amp; Indices</a>
   <a class="nav" data-r="watchlist" href="#watchlist">My Watchlist</a>
   <a class="nav" data-r="bot" href="#bot">Demo Bot</a>
+  <a class="nav" data-r="results" href="#results">Past Results</a>
   <div class="grp">Majors</div>
   <a class="nav" data-r="coin/BTCUSDT" href="#coin/BTCUSDT">Bitcoin</a>
   <a class="nav" data-r="coin/ETHUSDT" href="#coin/ETHUSDT">Ethereum</a>
@@ -1261,6 +1262,49 @@ function renderBot(auto){
   $("bax").onchange=e=>{B.adxOnly=e.target.checked?1:0;botSave();renderBot()};
   $("brs").onclick=()=>{if(confirm("Delete all demo trades?")){B.trades=[];B.seen={};B.seeded=false;botSave();renderBot()}};
   $("page").querySelectorAll("tr.r").forEach(tr=>tr.onclick=()=>{location.hash="#coin/"+tr.dataset.s})}
+
+// ===== Past Results (backtest of Magical shorts on recent Bybit candles) =====
+let RR={tf:"15m",n:40,size:500,lev:20,tp:5,busy:false,msg:"",rows:null,stat:null,done:0};
+function resSim(k,tf){const out=[];let seen={};const N=k.length;
+  for(let i=40;i<N-1;i++){const m=msCalc(k.slice(0,i+2),tf);if(!m||m.still===false&&false)continue;const key=m.zlo+"|"+m.zhi;if(seen[key])continue;seen[key]=1;
+    const zlo=m.zlo,zhi=m.zhi,stop=zhi*1.001;let ent=-1,ep=0,dead=false;
+    for(let j=i+1;j<Math.min(N,i+101);j++){const c=k[j];if(c[4]>zhi){dead=true;break}if(c[2]>=zlo){ent=j;ep=Math.max(zlo,c[1]);break}}
+    if(ent<0){out.push({signal:i,entered:false,dead});continue}
+    const tpP=ep*(1-RR.tp/100);let ex=-1,xp=0,why="Open",mx=0;
+    for(let j=ent;j<N;j++){const c=k[j];if(c[2]>=stop){ex=j;xp=stop;why="Stop loss";break}const d=(ep-c[3])/ep*100;if(d>mx)mx=d;if(c[3]<=tpP){ex=j;xp=tpP;why="Take profit";break}}
+    if(ex<0){ex=N-1;xp=k[N-1][4]}
+    const pct=(ep-xp)/ep*100;out.push({signal:i,entered:true,ent,ex,ep,xp,why,pct,mx,zlo,zhi,stop,tpP,usd:RR.size*RR.lev*pct/100})}
+  return out}
+function resSvg(k,r){const a=Math.max(0,r.signal-22),b=Math.min(k.length-1,r.ex+14),W=640,H=230,pl=8,pr=56,pt=14,pb=18;
+  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,k[i][3]);hi=Math.max(hi,k[i][2])}hi=Math.max(hi,r.stop);lo=Math.min(lo,r.tpP);const sp=(hi-lo)||1;hi+=sp*.04;lo-=sp*.04;
+  const X=i=>pl+(i-a+.5)/(b-a+1)*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb),cw=Math.max(1.5,(W-pl-pr)/(b-a+1)*.62);
+  let g='<rect x="'+pl+'" y="'+Y(r.zhi)+'" width="'+(W-pl-pr)+'" height="'+Math.max(2,Y(r.zlo)-Y(r.zhi))+'" fill="rgba(246,70,93,.18)" stroke="rgba(246,70,93,.6)" stroke-width="1"/>';
+  for(let i=a;i<=b;i++){const c=k[i],up=c[4]>=c[1],col=up?"#0ecb81":"#f6465d";g+='<line x1="'+X(i)+'" x2="'+X(i)+'" y1="'+Y(c[2])+'" y2="'+Y(c[3])+'" stroke="'+col+'"/><rect x="'+(X(i)-cw/2)+'" y="'+Y(Math.max(c[1],c[4]))+'" width="'+cw+'" height="'+Math.max(1,Math.abs(Y(c[1])-Y(c[4])))+'" fill="'+col+'"/>'}
+  g+='<line x1="'+X(r.ent)+'" x2="'+X(r.ex)+'" y1="'+Y(r.ep)+'" y2="'+Y(r.xp)+'" stroke="#8591a0" stroke-dasharray="4 3"/>';
+  g+='<circle cx="'+X(r.ent)+'" cy="'+Y(r.ep)+'" r="4" fill="none" stroke="#fff" stroke-width="1.5"/><text x="'+X(r.ent)+'" y="'+(Y(r.zhi)-6)+'" fill="#8591a0" font-size="10" text-anchor="middle">Entry</text>';
+  g+='<circle cx="'+X(r.ex)+'" cy="'+Y(r.xp)+'" r="4" fill="'+(r.pct>=0?"#0ecb81":"#f6465d")+'"/>';
+  g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(r.tpP)+'" y2="'+Y(r.tpP)+'" stroke="#0ecb81" stroke-dasharray="2 4" opacity=".7"/><text x="'+(W-pr+4)+'" y="'+(Y(r.tpP)+3)+'" fill="#0ecb81" font-size="10">TP '+g6(r.tpP)+'</text>';
+  g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(r.stop)+'" y2="'+Y(r.stop)+'" stroke="#f6465d" stroke-dasharray="2 4" opacity=".7"/><text x="'+(W-pr+4)+'" y="'+(Y(r.stop)+3)+'" fill="#f6465d" font-size="10">SL '+g6(r.stop)+'</text>';
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;background:var(--panel);border-radius:8px">'+g+'</svg>'}
+async function resRun(){if(RR.busy)return;RR.busy=true;RR.rows=[];RR.done=0;let sig=0,noent=0;const syms=(S.list||[]).slice(0,RR.n);
+  if(!syms.length){RR.busy=false;RR.msg="The coin list is not loaded yet. Wait a few seconds and press Run again.";renderRes();return}
+  RR.msg="Loading candles…";renderRes();
+  await pool(syms,4,async sy=>{try{const k=await kl(sy,RR.tf,1000,false);resSim(k,RR.tf).forEach(r=>{sig++;if(!r.entered){noent++;return}r.s=sy;r.k=k;RR.rows.push(r)})}catch(e){}RR.done++;if(RR.done%5===0||RR.done===syms.length){RR.msg="Checked "+RR.done+" / "+syms.length+" coins…";if(route().p==="results")renderRes(true)}});
+  RR.rows.sort((a,b)=>b.ent-a.ent&&b.k[b.ent][0]-a.k[a.ent][0]);RR.rows.sort((a,b)=>b.k[b.ent][0]-a.k[a.ent][0]);
+  RR.stat={sig,noent};RR.busy=false;RR.msg="";if(route().p==="results")renderRes()}
+function renderRes(auto){
+  if(auto&&document.activeElement&&document.activeElement.tagName==="INPUT"&&$("page").contains(document.activeElement))return;
+  const rows=RR.rows||[],cl=rows.filter(r=>r.why!=="Open"),win=cl.filter(r=>r.pct>0).length,tot=rows.reduce((a,r)=>a+r.usd,0),sgn=v=>(v>=0?"+":"")+v.toFixed(2),cls=v=>v>=0?"up":"dn";
+  const inp=(k,l)=>'<span class="mu">'+l+'</span><input data-rk="'+k+'" type="number" value="'+RR[k]+'" style="width:80px">';
+  let h='<h2>Past Results</h2><p class="sub">A backtest, not a record of real trades. It runs the Magical shorts rules over the last 1000 candles of the biggest Bybit coins and shows what a SHORT at the zone would have done. Wins and losses are both listed.</p>'+
+   '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">Timeframe</span><select id="rtf" style="'+SEL+'">'+["15m","1h","4h"].map(t=>'<option value="'+t+'"'+(RR.tf===t?" selected":"")+'>'+tfl(t)+'</option>').join("")+'</select><span class="mu">Coins</span><select id="rn" style="'+SEL+'">'+[20,40,80,150].map(t=>'<option value="'+t+'"'+(RR.n===t?" selected":"")+'>Top '+t+'</option>').join("")+'</select>'+inp("size","Size $")+inp("lev","Leverage x")+inp("tp","Take profit %")+'<button id="rgo"'+(RR.busy?" disabled":"")+'>'+(RR.busy?"Running…":"Run")+'</button></div>'+(RR.msg?'<div class="note">'+RR.msg+'</div>':"");
+  if(RR.rows){h+='<div class="cards"><div class="card"><small>Signals found</small><b>'+RR.stat.sig+'</b></div><div class="card"><small>Entered (price reached zone)</small><b>'+rows.length+'</b></div><div class="card"><small>Closed: win / loss</small><b>'+win+' / '+(cl.length-win)+'</b></div><div class="card"><small>Win rate</small><b>'+(cl.length?Math.round(win/cl.length*100)+"%":"–")+'</b></div><div class="card"><small>Total P/L (fake $)</small><b class="'+cls(tot)+'">'+sgn(tot)+'</b></div></div>'+
+   '<div class="rule">Rules: SHORT limit order at the bottom of the short zone (last swing high before the RSI drop). Stop loss = 0.1% above the zone top. Take profit = your % above. If one candle touches both, the stop counts first (worse case). A zone is skipped if a candle closes above it before entry, or if price does not reach it within 100 candles. Profit = Size × Leverage × move %. No fees or slippage. Open = neither level hit yet, valued at the last price.</div>';
+   h+=rows.length?rows.slice(0,60).map(r=>{const t=r.k[r.ent][0];return '<div class="card" style="margin-bottom:14px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><div><b style="font-size:18px">'+r.s.replace("USDT","")+'</b><span class="mu">/USDT</span> <span class="b dn">SHORT</span> <span class="b">'+tfl(RR.tf)+'</span></div><span class="b '+(r.why==="Take profit"?"up":r.why==="Stop loss"?"dn":"")+'">'+r.why+'</span></div><div style="margin:10px 0">'+resSvg(r.k,r)+'</div>'+
+     '<div class="cards" style="margin:0"><div class="card"><small>Entry (PKT)</small><b style="font-size:14px">'+fmtT(t)+'</b></div><div class="card"><small>Entry zone</small><b style="font-size:14px">'+g6(r.zlo)+' – '+g6(r.zhi)+'</b></div><div class="card"><small>Result</small><b class="'+cls(r.pct)+'" style="font-size:14px">'+sgn(r.pct)+'%</b></div><div class="card"><small>Max drop after entry</small><b style="font-size:14px">'+r.mx.toFixed(2)+'%</b></div><div class="card"><small>Profit · '+RR.size+' × '+RR.lev+'x</small><b class="'+cls(r.usd)+'" style="font-size:14px">'+sgn(r.usd)+' USDT</b></div></div></div>'}).join(""):'<div class="empty">No entered trades in this range. Try another timeframe or more coins.</div>'}
+  $("page").innerHTML=h;
+  $("rgo").onclick=()=>resRun();$("rtf").onchange=e=>{RR.tf=e.target.value};$("rn").onchange=e=>{RR.n=+e.target.value};
+  $("page").querySelectorAll("[data-rk]").forEach(i=>i.onchange=()=>{const v=+i.value;if(v>0){RR[i.dataset.rk]=v}})}
 // ===== PSX stocks (TradingView widgets) =====
 const PSXL="OGDC PPL PSO HUBC MARI ENGRO FFC EFERT LUCK MCB UBL HBL MEBL BAHL NBP FCCL DGKC MLCF CHCC SYS TRG NETSOL ISL INIL PAEL TGL SNGP SSGC POL ATRL NRL PRL KAPCO HCAR INDU MTL THALL ILP GATM AGP".split(" ");
 function tvEmbed(el,file,cfg){el.innerHTML="";const w=document.createElement("div");w.className="tradingview-widget-container";w.style.height="100%";w.style.width="100%";const i=document.createElement("div");i.className="tradingview-widget-container__widget";i.style.height="100%";i.style.width="100%";w.appendChild(i);const sc=document.createElement("script");sc.src="https://s3.tradingview.com/external-embedding/"+file;sc.async=true;sc.innerHTML=JSON.stringify(cfg);w.appendChild(sc);el.appendChild(w)}
@@ -1375,6 +1419,7 @@ function go(){const r=route();
   else if(r.p==="recovery"){$("crumb").textContent="Altcoins / Recovery Report";renderRecovery();if(!S.list.length)scan()}
   else if(r.p==="macro"){$("crumb").textContent="Commodities & Indices / RSI Scanner";renderMacro();macScan()}
   else if(r.p==="bot"){$("crumb").textContent="Scanner / Demo Bot";renderBot()}
+  else if(r.p==="results"){$("crumb").textContent="Scanner / Past Results";renderRes()}
   else if(r.p==="watchlist"){$("crumb").textContent="Scanner / My Watchlist";renderWatch()}
   else{$("crumb").textContent="Scanner / RSI Scanner";renderScanner(false)}}
 window.addEventListener("hashchange",go);
