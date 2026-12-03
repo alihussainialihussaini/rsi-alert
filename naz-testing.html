@@ -791,7 +791,7 @@ async function scan(){
       for(const t of TFS){try{const k=await kl(s,t,300,false),a=anTf(k);if(t==="1h")S.px[s]=k.slice(-30).map(x=>x[4]);if(a){if(MST.includes(t))a.ms=msCalc(k,t);try{a.fb=fbCalc(k,t);if(t==="3m"||t==="5m"||t==="15m")a.fs=fbCalc(k,t,2);a.oz=ozCalc(k);if(RVT.includes(t))a.rv=rvCalc(k,t);a.sb=sbCalc(k);a.ec=ecCalc(k)}catch(e){}d[t]=a}}catch(e){NET.fail++}}
       try{const k12=await kl(s,"12h",300,false),rv12=rvCalc(k12,"12h");if(rv12)d["12h"]={xs:[],rv:rv12}}catch(e){NET.fail++}
       S.data[s]=d;S.done++;$("scanst").textContent="Scanning "+S.done+"/"+S.total;if(S.done%10===0)refresh()});
-    $("scanst").textContent="Key timeframes…";await keyExtras();S.last=new Date();S.dur=Math.round((Date.now()-S.lastStart)/1000);notifyNew();seedNew();botScan();botTick();
+    $("scanst").textContent="Key timeframes…";await keyExtras();S.last=new Date();S.dur=Math.round((Date.now()-S.lastStart)/1000);notifyNew();seedNew();botScan();botTick();try{if(obsCollect()&&route().p==='results')renderRes(true)}catch(e){}
   }catch(e){$("scanst").textContent="scan failed, retrying"}
   S.scanning=false;refresh();updateStatus()}
 function updateStatus(){if(S.scanning||!S.last)return;const left=Math.max(0,S.every-Math.floor((Date.now()-S.lastStart)/1000));$("scanst").textContent="last scan "+S.last.toLocaleTimeString("en-GB",{timeZone:"Asia/Karachi",hour:"2-digit",minute:"2-digit"})+" PKT · next in "+left+"s"}
@@ -1263,48 +1263,90 @@ function renderBot(auto){
   $("brs").onclick=()=>{if(confirm("Delete all demo trades?")){B.trades=[];B.seen={};B.seeded=false;botSave();renderBot()}};
   $("page").querySelectorAll("tr.r").forEach(tr=>tr.onclick=()=>{location.hash="#coin/"+tr.dataset.s})}
 
-// ===== Past Results (backtest of Magical shorts on recent Bybit candles) =====
-let RR={tf:"15m",n:40,size:500,lev:20,tp:5,busy:false,msg:"",rows:null,stat:null,done:0};
-function resSim(k,tf){const out=[];let seen={};const N=k.length;
-  for(let i=40;i<N-1;i++){const m=msCalc(k.slice(0,i+2),tf);if(!m||m.still===false&&false)continue;const key=m.zlo+"|"+m.zhi;if(seen[key])continue;seen[key]=1;
-    const zlo=m.zlo,zhi=m.zhi,stop=zhi*1.001;let ent=-1,ep=0,dead=false;
-    for(let j=i+1;j<Math.min(N,i+101);j++){const c=k[j];if(c[4]>zhi){dead=true;break}if(c[2]>=zlo){ent=j;ep=Math.max(zlo,c[1]);break}}
-    if(ent<0){out.push({signal:i,entered:false,dead});continue}
-    const tpP=ep*(1-RR.tp/100);let ex=-1,xp=0,why="Open",mx=0;
-    for(let j=ent;j<N;j++){const c=k[j];if(c[2]>=stop){ex=j;xp=stop;why="Stop loss";break}const d=(ep-c[3])/ep*100;if(d>mx)mx=d;if(c[3]<=tpP){ex=j;xp=tpP;why="Take profit";break}}
-    if(ex<0){ex=N-1;xp=k[N-1][4]}
-    const pct=(ep-xp)/ep*100;out.push({signal:i,entered:true,ent,ex,ep,xp,why,pct,mx,zlo,zhi,stop,tpP,usd:RR.size*RR.lev*pct/100})}
-  return out}
-function resSvg(k,r){const a=Math.max(0,r.signal-22),b=Math.min(k.length-1,r.ex+14),W=640,H=230,pl=8,pr=56,pt=14,pb=18;
-  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,k[i][3]);hi=Math.max(hi,k[i][2])}hi=Math.max(hi,r.stop);lo=Math.min(lo,r.tpP);const sp=(hi-lo)||1;hi+=sp*.04;lo-=sp*.04;
-  const X=i=>pl+(i-a+.5)/(b-a+1)*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb),cw=Math.max(1.5,(W-pl-pr)/(b-a+1)*.62);
-  let g='<rect x="'+pl+'" y="'+Y(r.zhi)+'" width="'+(W-pl-pr)+'" height="'+Math.max(2,Y(r.zlo)-Y(r.zhi))+'" fill="rgba(246,70,93,.18)" stroke="rgba(246,70,93,.6)" stroke-width="1"/>';
+// ===== Past Results: watches Swing Alerts, Sweep & Break and Magical shorts =====
+const OBS_SRC={sw:"Swing Alerts",sb:"Sweep & Break",ms:"Magical shorts"};
+let OB={list:[],since:0,ids:{}},RR={size:500,lev:20,src:"all",hn:40,htf:"15m",busy:false,msg:"",last:0},KC={};
+try{const o=JSON.parse(localStorage.getItem("obsLog")||"null");if(o&&o.list){OB.list=o.list;OB.since=o.since||0}}catch(e){}
+OB.list.forEach(r=>{OB.ids[r.id]=1});if(!OB.since)OB.since=Date.now();
+try{const c=JSON.parse(localStorage.getItem("obsCfg")||"null");if(c){RR.size=c.size||500;RR.lev=c.lev||20;RR.hn=c.hn||40;RR.htf=c.htf||"15m"}}catch(e){}
+function obsSave(){if(OB.list.length>400){OB.list.sort((a,b)=>a.ct-b.ct);OB.list=OB.list.slice(-400);OB.ids={};OB.list.forEach(r=>{OB.ids[r.id]=1})}try{localStorage.setItem("obsLog",JSON.stringify({list:OB.list,since:OB.since}));localStorage.setItem("obsCfg",JSON.stringify({size:RR.size,lev:RR.lev,hn:RR.hn,htf:RR.htf}))}catch(e){}}
+function obsAdd(r){if(OB.ids[r.id])return false;OB.ids[r.id]=1;OB.list.push(r);return true}
+function obsCollect(){let n=0;const rw=getRows(),now=Date.now();
+  try{swingRows(rw).forEach(x=>{if(x.live)return;if(obsAdd({id:"sw|"+wk(x),src:"sw",s:x.s,tf:x.tf,long:x.long,ct:x.ct,type:x.type,lvl:x.lvl,seen:now}))n++})}catch(e){}
+  try{sbRows(rw).forEach(x=>{if(obsAdd({id:"sb|"+sbk(x),src:"sb",s:x.s,tf:x.tf,long:x.long,ct:x.ct,kind:x.kind,entry:x.entry,sl:x.sl,tp:x.tp1,seen:now}))n++})}catch(e){}
+  try{msRows(rw).forEach(x=>{if(obsAdd({id:"m|"+x.s+"|"+x.tf+"|"+x.m.conf,src:"ms",s:x.s,tf:x.tf,long:false,ct:x.m.conf-TFMS[x.tf],zlo:x.m.zlo,zhi:x.m.zhi,seen:now}))n++})}catch(e){}
+  if(n)obsSave();return n}
+async function obsK(sy,tf){const key=sy+"|"+tf,c=KC[key];if(c&&Date.now()-c.t<60000)return c.k;const k=await kl(sy,tf,1000,false);KC[key]={t:Date.now(),k};return k}
+function obsSim(r,k){const N=k.length;let ci=-1;for(let i=N-1;i>=0;i--)if(k[i][0]===r.ct){ci=i;break}
+  if(ci<0)return{st:"Too old"};
+  const long=r.long;let en,sl,tp,fi=-1;
+  if(r.src==="sw"){const c=k[ci];en=c[4];sl=long?c[3]*0.999:c[2]*1.001;const rk=Math.abs(en-sl);if(!(rk>0))return{st:"Skipped"};tp=long?en+2*rk:en-2*rk;fi=ci+1}
+  else if(r.src==="ms"){en=r.zlo;sl=r.zhi*1.001;const rk=sl-en;if(!(rk>0))return{st:"Skipped"};tp=en-2*rk}
+  else{en=r.entry;sl=r.sl;tp=r.tp}
+  if(!(Math.abs(en-sl)>0)||!(en>0))return{st:"Skipped"};
+  if(fi<0){for(let j=ci+1;j<Math.min(N,ci+101);j++){const c=k[j];if(c[3]<=en&&c[2]>=en){fi=j;break}if(long?c[3]<=sl:c[2]>=sl)return{st:"Not filled",ci,en,sl,tp}}
+    if(fi<0)return{st:(N-1-ci<100)?"Waiting":"Not filled",ci,en,sl,tp}}
+  if(fi>=N)return{st:"Waiting",ci,en,sl,tp};
+  let xi=-1,xp=0,st="Open";
+  for(let j=fi;j<N;j++){const c=k[j],sh=long?c[3]<=sl:c[2]>=sl,th=long?c[2]>=tp:c[3]<=tp;if(sh){xi=j;xp=sl;st="Stop loss";break}if(th){xi=j;xp=tp;st="Take profit";break}}
+  if(xi<0){xi=N-1;xp=k[N-1][4]}
+  return{st,ci,fi,xi,en,sl,tp,xp,pct:(long?xp-en:en-xp)/en*100,fillT:k[fi][0],exitT:k[xi][0]}}
+async function obsRefresh(){if(RR.busy)return;RR.busy=true;RR.msg="Checking results…";renderRes(true);
+  const todo=OB.list.filter(r=>!r.res||r.res.st==="Open"||r.res.st==="Waiting"),g={};todo.forEach(r=>{(g[r.s+"|"+r.tf]=g[r.s+"|"+r.tf]||[]).push(r)});const keys=Object.keys(g);let d=0;
+  await pool(keys,4,async key=>{const a=key.split("|");try{const k=await obsK(a[0],a[1]);g[key].forEach(r=>{const o=obsSim(r,k);r.res={st:o.st,pct:o.pct,en:o.en,sl:o.sl,tp:o.tp,xp:o.xp,fillT:o.fillT,exitT:o.exitT}})}catch(e){}d++;if(d%8===0){RR.msg="Checked "+d+" / "+keys.length+" coins…";renderRes(true)}});
+  obsSave();RR.busy=false;RR.msg="";RR.last=Date.now();renderRes()}
+async function obsBackfill(){if(RR.busy)return;const syms=(S.list||[]).slice(0,RR.hn),tf=RR.htf;
+  if(!syms.length){RR.msg="The coin list is not ready yet. Wait a few seconds and try again.";renderRes();return}
+  RR.busy=true;RR.msg="Loading history…";renderRes(true);let d=0,add=0;
+  await pool(syms,4,async sy=>{try{const k=await obsK(sy,tf),N=k.length;
+    for(let i=Math.max(60,N-301);i<N-1;i++){const pre=k.slice(0,i+2);
+      try{const w=swCalc(pre);if(w)w.sig.forEach(g=>{if(g.ago!==0)return;if((g.long&&!S.swL)||(!g.long&&!S.swS)||!S.swK[SWG[g.type]||"sw"])return;if(obsAdd({id:"sw|"+sy+"|sw|"+tf+"|"+g.type+"|"+g.t,src:"sw",s:sy,tf,long:g.long,ct:g.t,type:g.type,lvl:g.lvl,seen:0}))add++})}catch(e){}
+      try{sbCalc(pre).forEach(e=>{if((e.long&&!S.sbL)||(!e.long&&!S.sbS)||!S.sbK[e.kind]||(e.kind==="sweep"&&S.sbConf&&!e.conf)||e.ago>S.sbAge)return;const o={s:sy,tf,kind:e.kind,long:e.long,ct:e.ct};if(obsAdd({id:"sb|"+sbk(o),src:"sb",s:sy,tf,long:e.long,ct:e.ct,kind:e.kind,entry:e.entry,sl:e.sl,tp:e.tp1,seen:0}))add++})}catch(e){}
+      if(MST.indexOf(tf)>=0){try{const m=msCalc(pre,tf);if(m&&obsAdd({id:"m|"+sy+"|"+tf+"|"+m.conf,src:"ms",s:sy,tf,long:false,ct:m.conf-TFMS[tf],zlo:m.zlo,zhi:m.zhi,seen:0}))add++}catch(e){}}}
+    }catch(e){}d++;if(d%5===0){RR.msg="History: "+d+" / "+syms.length+" coins · "+add+" signals found";renderRes(true)}});
+  obsSave();RR.busy=false;RR.msg="";await obsRefresh()}
+function obsAuto(){if(!RR.busy&&Date.now()-RR.last>60000&&OB.list.some(r=>!r.res||r.res.st==="Open"||r.res.st==="Waiting"))obsRefresh()}
+function obsSvg(k,r,o){const a=Math.max(0,o.ci-22),b=Math.min(k.length-1,(o.xi!==undefined?o.xi:o.ci+40)+14),W=640,H=230,pl=8,pr=60,pt=14,pb=18;
+  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,k[i][3]);hi=Math.max(hi,k[i][2])}
+  [o.sl,o.tp,o.en].forEach(v=>{if(v>0){hi=Math.max(hi,v);lo=Math.min(lo,v)}});const sp=(hi-lo)||1;hi+=sp*.05;lo-=sp*.05;
+  const X=i=>pl+(i-a+.5)/(b-a+1)*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb),cw=Math.max(1.5,(W-pl-pr)/(b-a+1)*.62);let g="";
+  if(r.src==="ms")g+='<rect x="'+pl+'" y="'+Y(r.zhi)+'" width="'+(W-pl-pr)+'" height="'+Math.max(2,Y(r.zlo)-Y(r.zhi))+'" fill="rgba(246,70,93,.18)" stroke="rgba(246,70,93,.6)"/>';
   for(let i=a;i<=b;i++){const c=k[i],up=c[4]>=c[1],col=up?"#0ecb81":"#f6465d";g+='<line x1="'+X(i)+'" x2="'+X(i)+'" y1="'+Y(c[2])+'" y2="'+Y(c[3])+'" stroke="'+col+'"/><rect x="'+(X(i)-cw/2)+'" y="'+Y(Math.max(c[1],c[4]))+'" width="'+cw+'" height="'+Math.max(1,Math.abs(Y(c[1])-Y(c[4])))+'" fill="'+col+'"/>'}
-  g+='<line x1="'+X(r.ent)+'" x2="'+X(r.ex)+'" y1="'+Y(r.ep)+'" y2="'+Y(r.xp)+'" stroke="#8591a0" stroke-dasharray="4 3"/>';
-  g+='<circle cx="'+X(r.ent)+'" cy="'+Y(r.ep)+'" r="4" fill="none" stroke="#fff" stroke-width="1.5"/><text x="'+X(r.ent)+'" y="'+(Y(r.zhi)-6)+'" fill="#8591a0" font-size="10" text-anchor="middle">Entry</text>';
-  g+='<circle cx="'+X(r.ex)+'" cy="'+Y(r.xp)+'" r="4" fill="'+(r.pct>=0?"#0ecb81":"#f6465d")+'"/>';
-  g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(r.tpP)+'" y2="'+Y(r.tpP)+'" stroke="#0ecb81" stroke-dasharray="2 4" opacity=".7"/><text x="'+(W-pr+4)+'" y="'+(Y(r.tpP)+3)+'" fill="#0ecb81" font-size="10">TP '+g6(r.tpP)+'</text>';
-  g+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(r.stop)+'" y2="'+Y(r.stop)+'" stroke="#f6465d" stroke-dasharray="2 4" opacity=".7"/><text x="'+(W-pr+4)+'" y="'+(Y(r.stop)+3)+'" fill="#f6465d" font-size="10">SL '+g6(r.stop)+'</text>';
+  g+='<line x1="'+X(o.ci)+'" x2="'+X(o.ci)+'" y1="'+pt+'" y2="'+(H-pb)+'" stroke="#8591a0" stroke-dasharray="2 4" opacity=".6"/><text x="'+X(o.ci)+'" y="10" fill="#8591a0" font-size="10" text-anchor="middle">Signal</text>';
+  const ln=(v,col,t)=>'<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="'+col+'" stroke-dasharray="2 4" opacity=".8"/><text x="'+(W-pr+4)+'" y="'+(Y(v)+3)+'" fill="'+col+'" font-size="10">'+t+' '+g6(v)+'</text>';
+  g+=ln(o.tp,"#0ecb81","TP")+ln(o.sl,"#f6465d","SL")+ln(o.en,"#8591a0","Entry");
+  if(o.fi!==undefined){g+='<circle cx="'+X(o.fi)+'" cy="'+Y(o.en)+'" r="4" fill="none" stroke="#fff" stroke-width="1.5"/>';if(o.xi>o.fi||o.st!=="Open")g+='<line x1="'+X(o.fi)+'" x2="'+X(o.xi)+'" y1="'+Y(o.en)+'" y2="'+Y(o.xp)+'" stroke="#8591a0" stroke-dasharray="4 3"/><circle cx="'+X(o.xi)+'" cy="'+Y(o.xp)+'" r="4" fill="'+(o.pct>=0?"#0ecb81":"#f6465d")+'"/>'}
   return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;background:var(--panel);border-radius:8px">'+g+'</svg>'}
-async function resRun(){if(RR.busy)return;RR.busy=true;RR.rows=[];RR.done=0;let sig=0,noent=0;const syms=(S.list||[]).slice(0,RR.n);
-  if(!syms.length){RR.busy=false;RR.msg="The coin list is not loaded yet. Wait a few seconds and press Run again.";renderRes();return}
-  RR.msg="Loading candles…";renderRes();
-  await pool(syms,4,async sy=>{try{const k=await kl(sy,RR.tf,1000,false);resSim(k,RR.tf).forEach(r=>{sig++;if(!r.entered){noent++;return}r.s=sy;r.k=k;RR.rows.push(r)})}catch(e){}RR.done++;if(RR.done%5===0||RR.done===syms.length){RR.msg="Checked "+RR.done+" / "+syms.length+" coins…";if(route().p==="results")renderRes(true)}});
-  RR.rows.sort((a,b)=>b.ent-a.ent&&b.k[b.ent][0]-a.k[a.ent][0]);RR.rows.sort((a,b)=>b.k[b.ent][0]-a.k[a.ent][0]);
-  RR.stat={sig,noent};RR.busy=false;RR.msg="";if(route().p==="results")renderRes()}
+async function obsCharts(list){const keys={};list.forEach(r=>{keys[r.s+"|"+r.tf]=1});
+  await pool(Object.keys(keys),4,async key=>{const a=key.split("|");let k;try{k=await obsK(a[0],a[1])}catch(e){return}
+    list.filter(r=>r.s===a[0]&&r.tf===a[1]).forEach(r=>{const el=document.querySelector('[data-ch="'+r.id.replace(/"/g,"")+'"]');if(!el)return;const o=obsSim(r,k);el.innerHTML=o.ci!==undefined?obsSvg(k,r,o):'<div class="mu">Chart not available (signal older than the last 1000 candles).</div>'})})}
 function renderRes(auto){
+  if(route().p!=="results")return;
   if(auto&&document.activeElement&&document.activeElement.tagName==="INPUT"&&$("page").contains(document.activeElement))return;
-  const rows=RR.rows||[],cl=rows.filter(r=>r.why!=="Open"),win=cl.filter(r=>r.pct>0).length,tot=rows.reduce((a,r)=>a+r.usd,0),sgn=v=>(v>=0?"+":"")+v.toFixed(2),cls=v=>v>=0?"up":"dn";
+  const sgn=v=>(v>=0?"+":"")+v.toFixed(2),cls=v=>v>=0?"up":"dn",usd=r=>RR.size*RR.lev*r.res.pct/100;
+  const all=OB.list.filter(r=>RR.src==="all"||r.src===RR.src),fil=all.filter(r=>r.res&&r.res.pct!==undefined);
+  const st={};Object.keys(OBS_SRC).forEach(k=>{st[k]={obs:0,fill:0,w:0,l:0,o:0,u:0}});
+  OB.list.forEach(r=>{const o=st[r.src];if(!o)return;o.obs++;if(r.res&&r.res.pct!==undefined){o.fill++;if(r.res.st==="Take profit"){o.w++;o.u+=usd(r)}else if(r.res.st==="Stop loss"){o.l++;o.u+=usd(r)}else{o.o++;o.u+=usd(r)}}});
+  const T=Object.values(st).reduce((a,o)=>({obs:a.obs+o.obs,fill:a.fill+o.fill,w:a.w+o.w,l:a.l+o.l,o:a.o+o.o,u:a.u+o.u}),{obs:0,fill:0,w:0,l:0,o:0,u:0});
+  const chip=(id,l)=>'<button class="tfb'+(RR.src===id?" on":"")+'" data-rs="'+id+'">'+l+'</button>';
   const inp=(k,l)=>'<span class="mu">'+l+'</span><input data-rk="'+k+'" type="number" value="'+RR[k]+'" style="width:80px">';
-  let h='<h2>Past Results</h2><p class="sub">A backtest, not a record of real trades. It runs the Magical shorts rules over the last 1000 candles of the biggest Bybit coins and shows what a SHORT at the zone would have done. Wins and losses are both listed.</p>'+
-   '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">Timeframe</span><select id="rtf" style="'+SEL+'">'+["15m","1h","4h"].map(t=>'<option value="'+t+'"'+(RR.tf===t?" selected":"")+'>'+tfl(t)+'</option>').join("")+'</select><span class="mu">Coins</span><select id="rn" style="'+SEL+'">'+[20,40,80,150].map(t=>'<option value="'+t+'"'+(RR.n===t?" selected":"")+'>Top '+t+'</option>').join("")+'</select>'+inp("size","Size $")+inp("lev","Leverage x")+inp("tp","Take profit %")+'<button id="rgo"'+(RR.busy?" disabled":"")+'>'+(RR.busy?"Running…":"Run")+'</button></div>'+(RR.msg?'<div class="note">'+RR.msg+'</div>':"");
-  if(RR.rows){h+='<div class="cards"><div class="card"><small>Signals found</small><b>'+RR.stat.sig+'</b></div><div class="card"><small>Entered (price reached zone)</small><b>'+rows.length+'</b></div><div class="card"><small>Closed: win / loss</small><b>'+win+' / '+(cl.length-win)+'</b></div><div class="card"><small>Win rate</small><b>'+(cl.length?Math.round(win/cl.length*100)+"%":"–")+'</b></div><div class="card"><small>Total P/L (fake $)</small><b class="'+cls(tot)+'">'+sgn(tot)+'</b></div></div>'+
-   '<div class="rule">Rules: SHORT limit order at the bottom of the short zone (last swing high before the RSI drop). Stop loss = 0.1% above the zone top. Take profit = your % above. If one candle touches both, the stop counts first (worse case). A zone is skipped if a candle closes above it before entry, or if price does not reach it within 100 candles. Profit = Size × Leverage × move %. No fees or slippage. Open = neither level hit yet, valued at the last price.</div>';
-   h+=rows.length?rows.slice(0,60).map(r=>{const t=r.k[r.ent][0];return '<div class="card" style="margin-bottom:14px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><div><b style="font-size:18px">'+r.s.replace("USDT","")+'</b><span class="mu">/USDT</span> <span class="b dn">SHORT</span> <span class="b">'+tfl(RR.tf)+'</span></div><span class="b '+(r.why==="Take profit"?"up":r.why==="Stop loss"?"dn":"")+'">'+r.why+'</span></div><div style="margin:10px 0">'+resSvg(r.k,r)+'</div>'+
-     '<div class="cards" style="margin:0"><div class="card"><small>Entry (PKT)</small><b style="font-size:14px">'+fmtT(t)+'</b></div><div class="card"><small>Entry zone</small><b style="font-size:14px">'+g6(r.zlo)+' – '+g6(r.zhi)+'</b></div><div class="card"><small>Result</small><b class="'+cls(r.pct)+'" style="font-size:14px">'+sgn(r.pct)+'%</b></div><div class="card"><small>Max drop after entry</small><b style="font-size:14px">'+r.mx.toFixed(2)+'%</b></div><div class="card"><small>Profit · '+RR.size+' × '+RR.lev+'x</small><b class="'+cls(r.usd)+'" style="font-size:14px">'+sgn(r.usd)+' USDT</b></div></div></div>'}).join(""):'<div class="empty">No entered trades in this range. Try another timeframe or more coins.</div>'}
+  let h='<h2>Past Results</h2><p class="sub">This page watches three tabs: Swing Alerts, Sweep &amp; Break and Magical shorts. It saves every new signal those tabs show (while this website is open), then checks later what price did. It is not linked to the Demo Bot. Wins and losses are both shown.</p>'+
+   '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">Show</span>'+chip("all","All three")+Object.keys(OBS_SRC).map(k=>chip(k,OBS_SRC[k])).join("")+inp("size","Size $")+inp("lev","Leverage x")+'<button id="rrf"'+(RR.busy?" disabled":"")+'>Refresh results</button></div>'+
+   '<div class="add" style="flex-wrap:wrap;align-items:center"><span class="mu">Add past signals</span><select id="rtf" style="'+SEL+'">'+["15m","1h","4h"].map(t=>'<option value="'+t+'"'+(RR.htf===t?" selected":"")+'>'+tfl(t)+'</option>').join("")+'</select><select id="rn" style="'+SEL+'">'+[20,40,80,150].map(t=>'<option value="'+t+'"'+(RR.hn===t?" selected":"")+'>Top '+t+' coins</option>').join("")+'</select><button id="rbf"'+(RR.busy?" disabled":"")+'>Load recent history</button><button id="rclr"'+(RR.busy?" disabled":"")+'>Clear log</button></div>'+
+   '<div class="mu" style="margin:6px 0 12px">Logging since '+fmtT(OB.since)+' · '+OB.list.length+' signals saved in this browser'+(RR.msg?' · <b>'+RR.msg+'</b>':"")+'</div>'+
+   '<div class="cards"><div class="card"><small>Signals saved</small><b>'+T.obs+'</b></div><div class="card"><small>Entered</small><b>'+T.fill+'</b></div><div class="card"><small>Win / Loss / Open</small><b>'+T.w+' / '+T.l+' / '+T.o+'</b></div><div class="card"><small>Win rate (closed)</small><b>'+(T.w+T.l?Math.round(T.w/(T.w+T.l)*100)+"%":"–")+'</b></div><div class="card"><small>Total P/L (fake $)</small><b class="'+cls(T.u)+'">'+sgn(T.u)+'</b></div></div>'+
+   '<div class="tw" style="margin-bottom:14px"><table><thead><tr>'+["Tab","Saved","Entered","Win","Loss","Open","Win rate","P/L $"].map(t=>'<th style="cursor:default">'+t+'</th>').join("")+'</tr></thead><tbody>'+Object.keys(OBS_SRC).map(k=>{const o=st[k];return '<tr><td style="text-align:left"><b>'+OBS_SRC[k]+'</b></td><td>'+o.obs+'</td><td>'+o.fill+'</td><td>'+o.w+'</td><td>'+o.l+'</td><td>'+o.o+'</td><td>'+(o.w+o.l?Math.round(o.w/(o.w+o.l)*100)+"%":"–")+'</td><td class="'+cls(o.u)+'">'+sgn(o.u)+'</td></tr>'}).join("")+'</tbody></table></div>'+
+   '<div class="rule">How each trade is checked: <b>Swing Alerts</b>: enter at the close of the signal candle, stop 0.1% beyond that candle, target 2R. <b>Sweep &amp; Break</b>: the entry, stop and first target shown in that tab. <b>Magical shorts</b>: SHORT limit at the bottom of the zone, stop 0.1% above the zone top, target 2R (2R = twice the stop distance). If one candle touches both stop and target, the stop counts first. A waiting entry is dropped after 100 candles. No fees or slippage. Open = neither level hit yet, valued at the last price. New signals are saved only while this site is open; use Load recent history to add older ones.</div>';
+  const cards=fil.slice().sort((a,b)=>b.res.fillT-a.res.fillT).slice(0,40);
+  h+=cards.length?cards.map(r=>{const o=r.res;return '<div class="card" style="margin-bottom:14px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><div><b style="font-size:18px">'+r.s.replace("USDT","")+'</b><span class="mu">/USDT</span> <span class="b '+(r.long?"up":"dn")+'">'+(r.long?"LONG":"SHORT")+'</span> <span class="b">'+tfl(r.tf)+'</span> <span class="b">'+OBS_SRC[r.src]+'</span>'+(r.seen?"":' <span class="mu">history</span>')+'</div><span class="b '+(o.st==="Take profit"?"up":o.st==="Stop loss"?"dn":"")+'">'+o.st+'</span></div><div style="margin:10px 0" data-ch="'+r.id.replace(/"/g,"")+'"><div class="mu">Loading chart…</div></div>'+
+     '<div class="cards" style="margin:0"><div class="card"><small>Signal candle (PKT)</small><b style="font-size:14px">'+fmtT(r.ct)+'</b></div><div class="card"><small>Entry</small><b style="font-size:14px">'+g6(o.en)+'</b></div><div class="card"><small>Stop / Target</small><b style="font-size:14px">'+g6(o.sl)+' / '+g6(o.tp)+'</b></div><div class="card"><small>Result</small><b class="'+cls(o.pct)+'" style="font-size:14px">'+sgn(o.pct)+'%</b></div><div class="card"><small>Profit · '+RR.size+' × '+RR.lev+'x</small><b class="'+cls(usd(r))+'" style="font-size:14px">'+sgn(usd(r))+' USDT</b></div></div></div>'}).join(""):'<div class="empty">No entered trades yet. Keep this website open so the tabs can be watched, or press Load recent history.</div>';
   $("page").innerHTML=h;
-  $("rgo").onclick=()=>resRun();$("rtf").onchange=e=>{RR.tf=e.target.value};$("rn").onchange=e=>{RR.n=+e.target.value};
-  $("page").querySelectorAll("[data-rk]").forEach(i=>i.onchange=()=>{const v=+i.value;if(v>0){RR[i.dataset.rk]=v}})}
+  $("rrf").onclick=()=>{RR.last=0;obsRefresh()};$("rbf").onclick=()=>obsBackfill();
+  $("rclr").onclick=()=>{if(confirm("Delete all saved signals?")){OB.list=[];OB.ids={};OB.since=Date.now();obsSave();renderRes()}};
+  $("rtf").onchange=e=>{RR.htf=e.target.value;obsSave()};$("rn").onchange=e=>{RR.hn=+e.target.value;obsSave()};
+  $("page").querySelectorAll("[data-rs]").forEach(b=>b.onclick=()=>{RR.src=b.dataset.rs;renderRes()});
+  $("page").querySelectorAll("[data-rk]").forEach(i=>i.onchange=()=>{const v=+i.value;if(v>0){RR[i.dataset.rk]=v;obsSave();renderRes()}});
+  if(cards.length)obsCharts(cards)}
 // ===== PSX stocks (TradingView widgets) =====
 const PSXL="OGDC PPL PSO HUBC MARI ENGRO FFC EFERT LUCK MCB UBL HBL MEBL BAHL NBP FCCL DGKC MLCF CHCC SYS TRG NETSOL ISL INIL PAEL TGL SNGP SSGC POL ATRL NRL PRL KAPCO HCAR INDU MTL THALL ILP GATM AGP".split(" ");
 function tvEmbed(el,file,cfg){el.innerHTML="";const w=document.createElement("div");w.className="tradingview-widget-container";w.style.height="100%";w.style.width="100%";const i=document.createElement("div");i.className="tradingview-widget-container__widget";i.style.height="100%";i.style.width="100%";w.appendChild(i);const sc=document.createElement("script");sc.src="https://s3.tradingview.com/external-embedding/"+file;sc.async=true;sc.innerHTML=JSON.stringify(cfg);w.appendChild(sc);el.appendChild(w)}
@@ -1419,7 +1461,7 @@ function go(){const r=route();
   else if(r.p==="recovery"){$("crumb").textContent="Altcoins / Recovery Report";renderRecovery();if(!S.list.length)scan()}
   else if(r.p==="macro"){$("crumb").textContent="Commodities & Indices / RSI Scanner";renderMacro();macScan()}
   else if(r.p==="bot"){$("crumb").textContent="Scanner / Demo Bot";renderBot()}
-  else if(r.p==="results"){$("crumb").textContent="Scanner / Past Results";renderRes()}
+  else if(r.p==="results"){$("crumb").textContent="Scanner / Past Results";renderRes();obsAuto()}
   else if(r.p==="watchlist"){$("crumb").textContent="Scanner / My Watchlist";renderWatch()}
   else{$("crumb").textContent="Scanner / RSI Scanner";renderScanner(false)}}
 window.addEventListener("hashchange",go);
