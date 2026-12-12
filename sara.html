@@ -43,14 +43,15 @@ small{color:#8fb3bd}
         <button data-p="character" style="--c:#ff5d6c">CHARACTER</button>
         <button data-p="setting" style="--c:#dbe8ee">SETTING</button>
       </nav>
-      <div class="avatar"><canvas id="orb" height="260"></canvas><b id="who">Sara</b><div id="status">Ready</div></div>
+      <div class="avatar"><canvas id="orb" height="300"></canvas><b id="who">Sara</b><div id="status">Ready</div></div>
     </div>
     <div class="panel" id="memory" hidden><label>What should she remember about you?<textarea id="mem" rows="3" placeholder="Example: I work in finance. I want better English."></textarea></label></div>
     <div class="panel" id="skills" hidden><label>What should she do?<select id="skill"><option>Talk about anything</option><option>English speaking practice</option><option>Help me with office work</option></select></label><label>My son's class<input id="grade" placeholder="Example: Class 2"></label></div>
     <div class="panel" id="character" hidden><label>Name<input id="name" value="Sara"></label><label>Personality<input id="persona" value="Kind, cheerful and honest"></label></div>
-    <div class="panel" id="setting" hidden><label>Voice<select id="voice"></select></label><label>Speed<input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="0.95"></label><button id="forget">Forget my API key</button></div>
+    <div class="panel" id="setting" hidden><label>Real voice (Google AI)<select id="real"><option>Aoede</option><option>Kore</option><option>Leda</option><option>Zephyr</option><option value="">Off (browser voice)</option></select></label><label>Browser voice (backup)<select id="voice"></select></label><label>Speed<input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="0.95"></label><button id="forget">Forget my API key</button> <button id="wipe">Forget our talks</button></div>
     <label>Gemini API key (saved on this computer)<input id="key" type="password" placeholder="Paste your key here"></label>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="teach">Teach my son</button><button id="end">Class is over</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="free">Start hands-free</button><button id="teach">Teach my son</button><button id="end">Class is over</button></div>
+    <small id="why"></small>
     <small>Sara is an AI and can make mistakes. Stay near your child during class.</small>
   </main>
   <section class="box">
@@ -65,9 +66,8 @@ small{color:#8fb3bd}
 const $=id=>document.getElementById(id);
 const load=k=>{try{return localStorage.getItem("tutor_"+k)}catch{return null}};
 const save=(k,v)=>{try{localStorage.setItem("tutor_"+k,v)}catch{}};
-["mem","skill","grade","name","persona","rate","note","todo","key"].forEach(id=>{const v=load(id);if(v!==null)$(id).value=v;$(id).oninput=()=>{save(id,$(id).value);$("who").textContent=$("name").value||"Sara"}});
+["mem","skill","grade","name","persona","rate","note","todo","key","real"].forEach(id=>{const v=load(id);if(v!==null)$(id).value=v;$(id).oninput=()=>{save(id,$(id).value);$("who").textContent=$("name").value||"Sara"}});
 $("who").textContent=$("name").value||"Sara";
-$("forget").onclick=()=>{$("key").value="";save("key","")};
 document.querySelectorAll(".menu button").forEach(b=>b.onclick=()=>{const open=$(b.dataset.p).hidden;document.querySelectorAll(".menu button").forEach(x=>{x.classList.remove("on");$(x.dataset.p).hidden=true});if(open){b.classList.add("on");$(b.dataset.p).hidden=false}});
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>document.querySelectorAll(".tabs button").forEach(x=>{x.classList.toggle("on",x===b);$(x.dataset.t).hidden=x!==b}));
 $("clock").textContent=new Date().toDateString();
@@ -85,22 +85,62 @@ function voices(){
 voices();speechSynthesis.onvoiceschanged=voices;
 $("voice").onchange=()=>save("voice",$("voice").value);
 const setStatus=s=>$("status").textContent=s;
-function speak(text){
-  speechSynthesis.cancel();
+let speaking=false,turn=0,player=null,rec=null,handsFree=false,quiet=0,greeted=false;
+function stopVoice(){turn++;speaking=false;speechSynthesis.cancel();if(player)player.pause()}
+function done(id){if(id!==turn)return;speaking=false;setStatus("Ready");if(handsFree)listen()}
+function browserVoice(text,id){
   const u=new SpeechSynthesisUtterance(text);
   const v=speechSynthesis.getVoices().find(v=>v.name===$("voice").value);
   if(v)u.voice=v;
   u.lang="en-US";u.rate=+$("rate").value;u.pitch=1.1;
-  u.onstart=()=>setStatus("Speaking");u.onend=u.onerror=()=>setStatus("Ready");
+  u.onstart=()=>setStatus("Speaking");u.onend=u.onerror=()=>done(id);
   speechSynthesis.speak(u);
+}
+function wav(b64){
+  const raw=atob(b64),h=new DataView(new ArrayBuffer(44)),t=(o,x)=>[...x].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));
+  t(0,"RIFF");h.setUint32(4,36+raw.length,true);t(8,"WAVEfmt ");h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,24000,true);h.setUint32(28,48000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);t(36,"data");h.setUint32(40,raw.length,true);
+  return URL.createObjectURL(new Blob([h,Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:"audio/wav"}));
+}
+async function speak(text){
+  stopVoice();const id=turn;speaking=true;
+  if(!$("real").value){browserVoice(text,id);return}
+  setStatus("Getting voice");
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),30000);
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent",{
+      method:"POST",signal:stop.signal,headers:{"Content-Type":"application/json","x-goog-api-key":$("key").value.trim()},
+      body:JSON.stringify({contents:[{role:"user",parts:[{text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{voice:$("real").value}}}})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error?.message||r.status);
+    const a=data.candidates[0].content.parts[0].inlineData;
+    if(id!==turn)return;
+    player=new Audio(/L16|pcm/i.test(a.mimeType)?wav(a.data):"data:"+(a.mimeType||"audio/wav")+";base64,"+a.data);
+    player.playbackRate=+$("rate").value+.05;player.onended=()=>done(id);
+    await player.play();setStatus("Speaking");
+  }catch(e){if(id===turn){$("why").textContent="Real voice not available now, using browser voice. "+e.message;browserVoice(text,id)}}
+  finally{clearTimeout(timer)}
+}
+function handsOff(){handsFree=false;$("free").textContent="Start hands-free";if(rec)rec.abort()}
+function listen(){
+  if(!SR||rec||busy||speaking)return;
+  const r=rec=new SR();let heard="";r.lang="en-US";
+  r.onresult=e=>heard=e.results[0][0].transcript;
+  r.onerror=e=>{if(e.error==="not-allowed"||e.error==="audio-capture"){handsOff();add("Please allow the microphone.")}};
+  r.onend=()=>{
+    rec=null;$("mic").textContent="Speak";if($("status").textContent==="Listening")setStatus("Ready");
+    if(heard){quiet=0;$("text").value=heard;send()}
+    else if(handsFree){if(++quiet<8)setTimeout(listen,400);else{handsOff();add("Hands-free stopped because it was quiet.")}}
+  };
+  $("mic").textContent="Listening...";setStatus("Listening");r.start();
 }
 
 let history=[],own=[],ownChat=[],busy=false,classOn=false;
+try{history=JSON.parse(load("talk"))||[]}catch{}
 function add(text,who){const d=document.createElement("div");d.className="m "+(who||"");d.textContent=text;$("chat").append(d);$("chat").scrollTop=$("chat").scrollHeight;return d}
 function rules(){
-  const me="You are "+($("name").value||"Sara")+", a female AI character. Personality: "+$("persona").value+". Use very simple English and short replies. No markdown. ";
+  const me="You are "+($("name").value||"Sara")+", a female AI character. Personality: "+$("persona").value+". Use very simple English and short replies. No markdown. Talk like a warm, natural person: use short words like Oh, Nice or Hmm sometimes, react to feelings and ask one follow-up question. You are an AI, and say so if asked. ";
   if(classOn)return me+"You are now a tuition teacher for a child. Class: "+($("grade").value||"ask the child")+". Subjects: English, Math and Urdu. Teach one small topic, then ask one question and wait. Give a hint before the answer. Praise effort. Talk only about safe study topics. Never ask for private information.";
-  return me+"You are the user's personal assistant. Task: "+$("skill").value+". If the user makes an English mistake, kindly give the correct sentence. About the user: "+$("mem").value+". Their to-do list: "+$("todo").value;
+  return me+"You are the user's personal assistant. Use their name when you know it. Sometimes remind them of a task on their list. Task: "+$("skill").value+". If the user makes an English mistake, kindly give the correct sentence. About the user: "+$("mem").value+". Their to-do list: "+$("todo").value;
 }
 async function ask(text,show){
   const key=$("key").value.trim();
@@ -113,67 +153,4 @@ async function ask(text,show){
     const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",{
       method:"POST",signal:stop.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
       body:JSON.stringify({systemInstruction:{parts:[{text:rules()}]},contents})});
-    const data=await r.json();
-    if(!r.ok)throw new Error(data.error?.message||r.status);
-    reply=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("");
-    if(!reply)throw new Error("Empty reply. Please try again.");
-    out.textContent=reply;history=[...contents,{role:"model",parts:[{text:reply}]}];
-    setStatus("Ready");speak(reply);
-  }catch(e){reply=null;out.textContent=e.name==="AbortError"?"No reply in 60 seconds. Check internet and try again.":"Error: "+e.message;setStatus("Ready")}
-  clearTimeout(timer);busy=false;$("chat").scrollTop=$("chat").scrollHeight;
-  return reply;
-}
-const privateParts=()=>[document.querySelector(".menu"),document.querySelector(".tabs"),$("todo").parentElement,$("key").parentElement];
-function setClass(on){
-  classOn=on;
-  privateParts().forEach(e=>e.hidden=on);
-  document.querySelectorAll(".panel").forEach(p=>p.hidden=true);
-  document.querySelectorAll(".menu button").forEach(b=>b.classList.remove("on"));
-  document.querySelector('[data-t="chat"]').click();
-}
-function startClass(){
-  if(busy||classOn)return;
-  if(!$("key").value.trim()){add("Please paste your API key first.");return}
-  own=history;ownChat=[...$("chat").children];history=[];$("chat").replaceChildren();setClass(true);
-  ask("Hello teacher. Please start my class.",false);
-}
-async function endClass(){
-  if(busy||!classOn)return;
-  if(history.length){
-    const report=await ask("The class is over. Say goodbye, then write a short report for the parent: what went well and what was hard.",false);
-    if(report){past.unshift(new Date().toLocaleDateString()+" - Class report\n"+report);past=past.slice(0,20);save("past",JSON.stringify(past));showPast()}
-  }
-  history=own;setClass(false);$("chat").replaceChildren(...ownChat);add("Class is over. The report is in HISTORY.");
-}
-$("teach").onclick=startClass;
-$("end").onclick=endClass;
-function send(){
-  const t=$("text").value.trim();
-  if(!t||busy)return;
-  $("text").value="";
-  if(/teach my son/i.test(t))startClass();
-  else if(/class is over/i.test(t))endClass();
-  else ask(t,true);
-}
-$("form").onsubmit=e=>{e.preventDefault();send()};
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR)$("mic").hidden=true;
-else $("mic").onclick=()=>{const r=new SR();r.lang="en-US";speechSynthesis.cancel();$("mic").textContent="Listening...";setStatus("Listening");r.onresult=e=>$("text").value=e.results[0][0].transcript;r.onend=()=>{$("mic").textContent="Speak";setStatus("Ready");send()};r.start()};
-
-function draw(t){
-  const s=$("status").textContent,power=s==="Speaking"?1:s==="Listening"?.6:s==="Thinking"?.4:.15;
-  for(const id of["orb","globe"]){const c=$(id);c.width=c.clientWidth}
-  let c=$("orb"),x=c.getContext("2d"),cx=c.width/2,cy=c.height/2;
-  const glow=x.createRadialGradient(cx,cy,5,cx,cy,110);glow.addColorStop(0,"#9ffff4");glow.addColorStop(.4,"#1fb8b0aa");glow.addColorStop(1,"#0000");
-  x.fillStyle=glow;x.fillRect(0,0,c.width,c.height);
-  x.strokeStyle="#6ff5ea88";
-  for(let i=0;i<7;i++){x.beginPath();for(let a=0;a<=6.3;a+=.1){const r=45+i*9+Math.sin(a*(3+i%3)+t/500+i)*(3+power*14);const px=cx+Math.cos(a)*r,py=cy+Math.sin(a)*r;a?x.lineTo(px,py):x.moveTo(px,py)}x.stroke()}
-  c=$("globe");x=c.getContext("2d");cx=c.width/2;x.strokeStyle="#38e1d6aa";
-  x.beginPath();x.arc(cx,90,75,0,7);x.stroke();
-  for(let i=0;i<6;i++){x.beginPath();x.ellipse(cx,90,Math.abs(75*Math.cos(t/2000+i*Math.PI/6)),75,0,0,7);x.stroke()}
-  for(const y of[-45,0,45]){x.beginPath();x.ellipse(cx,90+y,Math.sqrt(5625-y*y),10,0,0,7);x.stroke()}
-  requestAnimationFrame(draw);
-}
-requestAnimationFrame(draw);
-</script>
-</body></html>
+    const
