@@ -153,4 +153,96 @@ async function ask(text,show){
     const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",{
       method:"POST",signal:stop.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
       body:JSON.stringify({systemInstruction:{parts:[{text:rules()}]},contents})});
-    const
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error?.message||r.status);
+    reply=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("");
+    if(!reply)throw new Error("Empty reply. Please try again.");
+    out.textContent=reply;history=[...contents,{role:"model",parts:[{text:reply}]}];
+    if(!classOn)save("talk",JSON.stringify(history.slice(-40)));
+    busy=false;speak(reply);
+  }catch(e){reply=null;handsOff();out.textContent=e.name==="AbortError"?"No reply in 60 seconds. Check internet and try again.":"Error: "+e.message;setStatus("Ready")}
+  clearTimeout(timer);busy=false;$("chat").scrollTop=$("chat").scrollHeight;
+  return reply;
+}
+const privateParts=()=>[document.querySelector(".menu"),document.querySelector(".tabs"),$("todo").parentElement,$("key").parentElement];
+function setClass(on){
+  classOn=on;
+  privateParts().forEach(e=>e.hidden=on);
+  document.querySelectorAll(".panel").forEach(p=>p.hidden=true);
+  document.querySelectorAll(".menu button").forEach(b=>b.classList.remove("on"));
+  document.querySelector('[data-t="chat"]').click();
+}
+function startClass(){
+  if(busy||classOn)return;
+  if(!$("key").value.trim()){add("Please paste your API key first.");return}
+  stopVoice();if(rec)rec.abort();
+  own=history;ownChat=[...$("chat").children];history=[];$("chat").replaceChildren();setClass(true);
+  ask("(system) Hello teacher. Please start my class.",false);
+}
+async function endClass(){
+  if(busy||!classOn)return;
+  if(history.length){
+    const report=await ask("(system) The class is over. Say goodbye, then write a short report for the parent: what went well and what was hard.",false);
+    if(report){past.unshift(new Date().toLocaleDateString()+" - Class report\n"+report);past=past.slice(0,20);save("past",JSON.stringify(past));showPast()}
+  }
+  history=own;setClass(false);$("chat").replaceChildren(...ownChat);add("Class is over. The report is in HISTORY.");
+}
+$("teach").onclick=startClass;
+$("end").onclick=endClass;
+function send(){
+  const t=$("text").value.trim();
+  if(!t||busy)return;
+  $("text").value="";
+  if(/teach my son/i.test(t))startClass();
+  else if(/class is over/i.test(t))endClass();
+  else ask(t,true);
+}
+$("form").onsubmit=e=>{e.preventDefault();send()};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){$("mic").hidden=true;$("free").hidden=true}
+$("mic").onclick=()=>{stopVoice();listen()};
+$("free").onclick=()=>{
+  if(handsFree){handsOff();stopVoice();setStatus("Ready");return}
+  if(!$("key").value.trim()){add("Please paste your API key first.");return}
+  handsFree=true;quiet=0;$("free").textContent="Stop hands-free";stopVoice();
+  if(!greeted&&!classOn){greeted=true;ask("(system) Greet me warmly, ask about my day, and mention one task from my list if there is one.",false)}
+  else listen();
+};
+$("forget").onclick=()=>{$("key").value="";save("key","")};
+$("wipe").onclick=()=>{history=[];save("talk","[]");$("chat").replaceChildren()};
+history.forEach(m=>{const t=m.parts[0].text;if(!t.startsWith("(system)"))add(t,m.role==="user"?"u":"")});
+
+function draw(t){
+  const s=$("status").textContent,talk=s==="Speaking",power=talk?1:s==="Listening"?.5:s==="Ready"?.15:.35;
+  for(const id of["orb","globe"]){const c=$(id);c.width=c.clientWidth}
+  let c=$("orb"),x=c.getContext("2d"),cx=c.width/2+Math.sin(t/1700)*3,y=Math.sin(t/900)*3;
+  const line=(color,w,pts)=>{x.strokeStyle=color;x.lineWidth=w;x.beginPath();x.moveTo(cx+pts[0],y+pts[1]);for(let i=2;i<pts.length;i+=6)x.bezierCurveTo(cx+pts[i],y+pts[i+1],cx+pts[i+2],y+pts[i+3],cx+pts[i+4],y+pts[i+5]);x.stroke()};
+  const glow=x.createRadialGradient(cx,130,10,cx,130,150);glow.addColorStop(0,"rgba(56,225,214,"+(.25+power*.25)+")");glow.addColorStop(1,"rgba(56,225,214,0)");
+  x.fillStyle=glow;x.fillRect(0,0,c.width,c.height);
+  x.shadowColor="#38e1d6";x.shadowBlur=8;
+  for(const d of[-1,1])for(let i=0;i<9;i++){
+    const w=Math.sin(t/600+i*.7)*(3+power*9),o=i*4;
+    line("rgba(110,245,234,"+(.75-i*.06)+")",1.4,[0,42-i,d*(50+o),40-i,d*(62+o),100,d*(58+o)+w,160,d*(54+o),205,d*(95+o)+w,220,d*(70+o)+w,265]);
+  }
+  for(const d of[-1,1]){
+    line("#c8fffa",1.6,[d*43,105,d*42,160,d*20,183,0,184]);
+    line("#8ff7ee",1.2,[d*2,58,d*14,82,d*35,88,d*45,108]);
+    line("#8ff7ee",1.4,[d*17,166,d*17,200,d*26,214,d*46,222,d*78,232,d*100,245,d*112,290]);
+    const blink=t%4200<140?0:5;
+    line("#eafffd",1.8,[d*9,112,d*15,112-blink,d*24,112-blink,d*30,112]);
+    line("#8ff7ee",1.2,[d*8,101,d*16,96,d*25,96,d*33,101]);
+  }
+  line("#8ff7ee",1.2,[1,118,0,128,-3,138,-5,140,-2,143,2,143,5,140]);
+  const open=talk?3+Math.abs(Math.sin(t/110)*Math.sin(t/270))*9:1;
+  line("#ffffff",1.8,[-15,157,-6,150,-2,155,0,154,2,155,6,150,15,157]);
+  line("#ffffff",1.8,[-15,157,-7,158+open,7,158+open,15,157]);
+  x.shadowBlur=0;x.lineWidth=1;
+  c=$("globe");x=c.getContext("2d");cx=c.width/2;x.strokeStyle="#38e1d6aa";
+  x.beginPath();x.arc(cx,90,75,0,7);x.stroke();
+  for(let i=0;i<6;i++){x.beginPath();x.ellipse(cx,90,Math.abs(75*Math.cos(t/2000+i*Math.PI/6)),75,0,0,7);x.stroke()}
+  for(const v of[-45,0,45]){x.beginPath();x.ellipse(cx,90+v,Math.sqrt(5625-v*v),10,0,0,7);x.stroke()}
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body></html>
