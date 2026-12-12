@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Surgery Tutor</title>
+<style>
+body{background:#0b1218;color:#e6f1f3;font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:auto;padding:16px}
+input,select,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #2a4350;background:#12212b;color:inherit}
+button{cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.row input{flex:1;min-width:0}
+#chat{border:1px solid #2a4350;border-radius:10px;padding:10px;height:380px;overflow-y:auto}
+.m{white-space:pre-wrap;padding:8px 12px;border-radius:10px;margin:6px 0;background:#12212b}
+.u{background:#145058;margin-left:15%}
+</style></head><body>
+<h2>AI Surgery Tutor</h2>
+<p>For learning only. A surgeon must check the answers. Do not enter patient data.</p>
+<div class="row"><input id="key" type="password" placeholder="Paste your Gemini API key"></div>
+<div class="row">
+  <select id="case"><option>Acute appendicitis</option><option>Gallstones (cholecystitis)</option><option>Inguinal hernia</option></select>
+  <button id="start">Start case</button>
+  <button id="score">Get my score</button>
+</div>
+<div id="chat"></div>
+<form id="form" class="row"><input id="text" placeholder="Type your answer" autocomplete="off"><button type="button" id="mic">Speak</button><button>Send</button></form>
+<script>
+const $=id=>document.getElementById(id);
+let history=[],busy=false,topic="";
+function add(text,who){const d=document.createElement("div");d.className="m "+(who||"");d.textContent=text;$("chat").append(d);$("chat").scrollTop=$("chat").scrollHeight;return d}
+function speak(text){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="en-US";u.rate=0.95;speechSynthesis.speak(u)}
+async function ask(text){
+  if(busy)return;
+  const key=$("key").value.trim();
+  if(!key){add("Please paste your API key first.");return}
+  busy=true;add(text,"u");const out=add("Thinking...");
+  const contents=[...history,{role:"user",parts:[{text}]}];
+  const rules="You are a surgery tutor for medical students. Case: "+topic+". Use simple English. Ask one question at a time, from history and tests to diagnosis, consent, safety checklist and operation steps. If the student is wrong, explain why, then continue. Sometimes add a complication. When asked for a score, give a score out of 100 with strong and weak points. No markdown.";
+  try{
+    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",{
+      method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
+      body:JSON.stringify({systemInstruction:{parts:[{text:rules}]},contents})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error?.message||r.status);
+    const reply=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("");
+    if(!reply)throw new Error("Empty reply. Please try again.");
+    out.textContent=reply;history=[...contents,{role:"model",parts:[{text:reply}]}];speak(reply);
+  }catch(e){out.textContent="Error: "+e.message}
+  busy=false;$("chat").scrollTop=$("chat").scrollHeight;
+}
+$("start").onclick=()=>{if(busy)return;history=[];topic=$("case").value;$("chat").replaceChildren();ask("Start the case.")};
+$("score").onclick=()=>{if(history.length)ask("Give me my score now.")};
+$("form").onsubmit=e=>{e.preventDefault();const t=$("text").value.trim();if(!t||busy)return;if(!topic){add("Press Start case first.");return}$("text").value="";ask(t)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR)$("mic").hidden=true;
+else $("mic").onclick=()=>{const r=new SR();r.lang="en-US";speechSynthesis.cancel();$("mic").textContent="Listening...";r.onresult=e=>$("text").value=e.results[0][0].transcript;r.onend=()=>$("mic").textContent="Speak";r.start()};
+</script>
+</body></html>
