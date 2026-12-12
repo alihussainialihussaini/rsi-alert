@@ -48,8 +48,8 @@ small{color:#8fb3bd}
     <div class="panel" id="memory" hidden><label>What should she remember about you?<textarea id="mem" rows="3" placeholder="Example: I work in finance. I want better English."></textarea></label></div>
     <div class="panel" id="skills" hidden><label>What should she do?<select id="skill"><option>Talk about anything</option><option>English speaking practice</option><option>Help me with office work</option></select></label><label>My son's class<input id="grade" placeholder="Example: Class 2"></label></div>
     <div class="panel" id="character" hidden><label>Name<input id="name" value="Sara"></label><label>Personality<input id="persona" value="Kind, cheerful and honest"></label></div>
-    <div class="panel" id="setting" hidden><label>Voice<select id="voice"></select></label><label>Speed<input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="0.95"></label></div>
-    <label>Gemini API key<input id="key" type="password" placeholder="Paste your key here"></label>
+    <div class="panel" id="setting" hidden><label>Voice<select id="voice"></select></label><label>Speed<input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="0.95"></label><button id="forget">Forget my API key</button></div>
+    <label>Gemini API key (saved on this computer)<input id="key" type="password" placeholder="Paste your key here"></label>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="teach">Teach my son</button><button id="end">Class is over</button></div>
     <small>Sara is an AI and can make mistakes. Stay near your child during class.</small>
   </main>
@@ -65,8 +65,9 @@ small{color:#8fb3bd}
 const $=id=>document.getElementById(id);
 const load=k=>{try{return localStorage.getItem("tutor_"+k)}catch{return null}};
 const save=(k,v)=>{try{localStorage.setItem("tutor_"+k,v)}catch{}};
-["mem","skill","grade","name","persona","rate","note","todo"].forEach(id=>{const v=load(id);if(v!==null)$(id).value=v;$(id).oninput=()=>{save(id,$(id).value);$("who").textContent=$("name").value||"Sara"}});
+["mem","skill","grade","name","persona","rate","note","todo","key"].forEach(id=>{const v=load(id);if(v!==null)$(id).value=v;$(id).oninput=()=>{save(id,$(id).value);$("who").textContent=$("name").value||"Sara"}});
 $("who").textContent=$("name").value||"Sara";
+$("forget").onclick=()=>{$("key").value="";save("key","")};
 document.querySelectorAll(".menu button").forEach(b=>b.onclick=()=>{const open=$(b.dataset.p).hidden;document.querySelectorAll(".menu button").forEach(x=>{x.classList.remove("on");$(x.dataset.p).hidden=true});if(open){b.classList.add("on");$(b.dataset.p).hidden=false}});
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>document.querySelectorAll(".tabs button").forEach(x=>{x.classList.toggle("on",x===b);$(x.dataset.t).hidden=x!==b}));
 $("clock").textContent=new Date().toDateString();
