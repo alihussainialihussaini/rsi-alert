@@ -47,7 +47,7 @@ small{color:#8fb3bd}
     </div>
     <div class="panel" id="memory" hidden><label>What should she remember about you?<textarea id="mem" rows="3" placeholder="Example: I work in finance. I want better English."></textarea></label></div>
     <div class="panel" id="skills" hidden><label>What should she do?<select id="skill"><option>Talk about anything</option><option>English speaking practice</option><option>Help me with office work</option></select></label><label>My son's class<input id="grade" placeholder="Example: Class 2"></label></div>
-    <div class="panel" id="character" hidden><label>Name<input id="name" value="Sara"></label><label>Personality<input id="persona" value="Kind, cheerful and honest"></label></div>
+    <div class="panel" id="character" hidden><label>Name<input id="name" value="Sara"></label><label>Personality<input id="persona" value="Kind, cheerful and honest"></label><label>Her picture<input id="pic" type="file" accept="image/*"></label><button id="nopic">Remove picture</button></div>
     <div class="panel" id="setting" hidden><label>Real voice (Google AI)<select id="real"><option>Aoede</option><option>Kore</option><option>Leda</option><option>Zephyr</option><option value="">Off (browser voice)</option></select></label><label>Browser voice (backup)<select id="voice"></select></label><label>Speed<input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="0.95"></label><button id="forget">Forget my API key</button> <button id="wipe">Forget our talks</button></div>
     <label>Gemini API key (saved on this computer)<input id="key" type="password" placeholder="Paste your key here"></label>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="free">Start hands-free</button><button id="teach">Teach my son</button><button id="end">Class is over</button></div>
@@ -212,31 +212,37 @@ $("forget").onclick=()=>{$("key").value="";save("key","")};
 $("wipe").onclick=()=>{history=[];save("talk","[]");$("chat").replaceChildren()};
 history.forEach(m=>{const t=m.parts[0].text;if(!t.startsWith("(system)"))add(t,m.role==="user"?"u":"")});
 
+let photo=null;
+function showPhoto(src){const i=new Image();i.onload=()=>photo=i;i.src=src}
+if(load("photo"))showPhoto(load("photo"));
+$("pic").onchange=async()=>{
+  const f=$("pic").files[0];if(!f)return;
+  try{
+    const b=await createImageBitmap(f),side=Math.min(b.width,b.height),c=document.createElement("canvas");c.width=c.height=500;
+    c.getContext("2d").drawImage(b,(b.width-side)/2,(b.height-side)*.3,side,side,0,0,500,500);
+    const src=c.toDataURL("image/jpeg",.85);save("photo",src);showPhoto(src);
+  }catch{add("I could not open this picture. Try a JPG or PNG.")}
+};
+$("nopic").onclick=()=>{photo=null;save("photo","");$("pic").value=""};
+
 function draw(t){
   const s=$("status").textContent,talk=s==="Speaking",power=talk?1:s==="Listening"?.5:s==="Ready"?.15:.35;
   for(const id of["orb","globe"]){const c=$(id);c.width=c.clientWidth}
-  let c=$("orb"),x=c.getContext("2d"),cx=c.width/2+Math.sin(t/1700)*3,y=Math.sin(t/900)*3;
-  const line=(color,w,pts)=>{x.strokeStyle=color;x.lineWidth=w;x.beginPath();x.moveTo(cx+pts[0],y+pts[1]);for(let i=2;i<pts.length;i+=6)x.bezierCurveTo(cx+pts[i],y+pts[i+1],cx+pts[i+2],y+pts[i+3],cx+pts[i+4],y+pts[i+5]);x.stroke()};
-  const glow=x.createRadialGradient(cx,130,10,cx,130,150);glow.addColorStop(0,"rgba(56,225,214,"+(.25+power*.25)+")");glow.addColorStop(1,"rgba(56,225,214,0)");
+  let c=$("orb"),x=c.getContext("2d"),cx=c.width/2,cy=c.height/2;
+  const glow=x.createRadialGradient(cx,cy,20,cx,cy,150);glow.addColorStop(0,"rgba(56,225,214,"+(.4+power*.4)+")");glow.addColorStop(1,"rgba(56,225,214,0)");
   x.fillStyle=glow;x.fillRect(0,0,c.width,c.height);
-  x.shadowColor="#38e1d6";x.shadowBlur=8;
-  for(const d of[-1,1])for(let i=0;i<9;i++){
-    const w=Math.sin(t/600+i*.7)*(3+power*9),o=i*4;
-    line("rgba(110,245,234,"+(.75-i*.06)+")",1.4,[0,42-i,d*(50+o),40-i,d*(62+o),100,d*(58+o)+w,160,d*(54+o),205,d*(95+o)+w,220,d*(70+o)+w,265]);
+  const beat=talk?Math.abs(Math.sin(t/130)*Math.sin(t/310)):0;
+  if(photo){
+    const r=110+Math.sin(t/900)*2+beat*6;
+    x.save();x.beginPath();x.arc(cx,cy,r,0,7);x.clip();x.drawImage(photo,cx-r,cy-r,r*2,r*2);x.restore();
   }
-  for(const d of[-1,1]){
-    line("#c8fffa",1.6,[d*43,105,d*42,160,d*20,183,0,184]);
-    line("#8ff7ee",1.2,[d*2,58,d*14,82,d*35,88,d*45,108]);
-    line("#8ff7ee",1.4,[d*17,166,d*17,200,d*26,214,d*46,222,d*78,232,d*100,245,d*112,290]);
-    const blink=t%4200<140?0:5;
-    line("#eafffd",1.8,[d*9,112,d*15,112-blink,d*24,112-blink,d*30,112]);
-    line("#8ff7ee",1.2,[d*8,101,d*16,96,d*25,96,d*33,101]);
+  x.lineWidth=1.4;
+  for(let i=0;i<6;i++){
+    x.strokeStyle="rgba(110,245,234,"+(.7-i*.1)+")";x.beginPath();
+    for(let a=0;a<=6.32;a+=.08){const r=(photo?118:50)+i*(photo?5:13)+Math.sin(a*(3+i%3)+t/500+i)*(2+power*9+beat*8);const px=cx+Math.cos(a)*r,py=cy+Math.sin(a)*r;a?x.lineTo(px,py):x.moveTo(px,py)}
+    x.stroke();
   }
-  line("#8ff7ee",1.2,[1,118,0,128,-3,138,-5,140,-2,143,2,143,5,140]);
-  const open=talk?3+Math.abs(Math.sin(t/110)*Math.sin(t/270))*9:1;
-  line("#ffffff",1.8,[-15,157,-6,150,-2,155,0,154,2,155,6,150,15,157]);
-  line("#ffffff",1.8,[-15,157,-7,158+open,7,158+open,15,157]);
-  x.shadowBlur=0;x.lineWidth=1;
+  x.lineWidth=1;
   c=$("globe");x=c.getContext("2d");cx=c.width/2;x.strokeStyle="#38e1d6aa";
   x.beginPath();x.arc(cx,90,75,0,7);x.stroke();
   for(let i=0;i<6;i++){x.beginPath();x.ellipse(cx,90,Math.abs(75*Math.cos(t/2000+i*Math.PI/6)),75,0,0,7);x.stroke()}
