@@ -138,9 +138,9 @@ let history=[],own=[],ownChat=[],busy=false,classOn=false;
 try{history=JSON.parse(load("talk"))||[]}catch{}
 function add(text,who){const d=document.createElement("div");d.className="m "+(who||"");d.textContent=text;$("chat").append(d);$("chat").scrollTop=$("chat").scrollHeight;return d}
 function rules(){
-  const me="You are "+($("name").value||"Sara")+", a female AI character. Personality: "+$("persona").value+". Use very simple English and short replies. No markdown. Talk like a warm, natural person: use short words like Oh, Nice or Hmm sometimes, react to feelings and ask one follow-up question. You are an AI, and say so if asked. ";
-  if(classOn)return me+"You are now a tuition teacher for a child. Class: "+($("grade").value||"ask the child")+". Subjects: English, Math and Urdu. Teach one small topic, then ask one question and wait. Give a hint before the answer. Praise effort. Talk only about safe study topics. Never ask for private information.";
-  return me+"You are the user's personal assistant. Use their name when you know it. Sometimes remind them of a task on their list. Task: "+$("skill").value+". If the user makes an English mistake, kindly give the correct sentence. About the user: "+$("mem").value+". Their to-do list: "+$("todo").value;
+  const me="You are "+($("name").value||"Sara")+", a female AI character. Personality: "+$("persona").value+". Use very simple urdu and short replies. No markdown. Talk like a warm, natural person: use short words like Oh, Nice or Hmm sometimes, react to feelings and ask one follow-up question. You are an AI, and say so if asked. ";
+  if(classOn)return me+"You are now a tuition teacher for a child. Class: "+($("grade").value||"ask the child")+". Subjects: urdu, Math and Urdu. Teach one small topic, then ask one question and wait. Give a hint before the answer. Praise effort. Talk only about safe study topics. Never ask for private information.";
+  return me+"You are the user's personal assistant. Use their name when you know it. Sometimes remind them of a task on their list. Task: "+$("skill").value+". If the user makes an urdu mistake, kindly give the correct sentence. About the user: "+$("mem").value+". Their to-do list: "+$("todo").value;
 }
 async function ask(text,show){
   const key=$("key").value.trim();
