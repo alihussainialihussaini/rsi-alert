@@ -7,30 +7,74 @@ body{margin:0 auto;max-width:640px;padding:16px;background:#0b0f17;color:#eef2f8
 label{display:block;margin:12px 0;color:#9fb0c8}
 input,select,button{font:inherit;color:#eef2f8;background:#151c2a;border:1px solid #2c3a54;border-radius:10px;padding:10px;width:100%}
 button{cursor:pointer;margin-top:8px}
+button:disabled{opacity:.5}
 #go{background:#5b7cfa;border:0;font-weight:700}
-#out{white-space:pre-wrap;border:1px dashed #2c3a54;border-radius:10px;padding:14px;margin-top:14px}
+canvas,video{width:100%;border-radius:10px;margin-top:12px;background:#000}
+a{display:block;text-align:center;color:#8fb0ff;margin-top:10px}
+[hidden]{display:none}
 </style></head><body>
 <h2>My Video Maker</h2>
-<form id="form">
-  <label>1. Who or what<input id="who" required placeholder="A small bakery"></label>
-  <label>2. Action<input id="action" required placeholder="Fresh bread comes out of the oven"></label>
-  <label>3. Place<input id="place" placeholder="Inside a warm shop in the morning"></label>
-  <label>4. Camera<select id="camera"><option>Close-up</option><option>Wide shot</option><option>Slow zoom in</option><option>Moving camera</option></select></label>
-  <label>5. Look<select id="look"><option>Real</option><option>Cinematic</option><option>Cartoon</option><option>3D animation</option></select></label>
-  <button id="go">Generate</button>
-</form>
-<div id="out">Fill the boxes and press Generate.</div>
-<button id="copy" hidden>Copy prompt</button>
-<p><small>Step 1: this makes a prompt only. It does not make a video yet.</small></p>
+<label>1. Your photo<input id="file" type="file" accept="image/*"></label>
+<label>2. Title<input id="title" maxlength="40" placeholder="My sweet baby"></label>
+<label>3. Message<input id="msg" maxlength="60" placeholder="Milk time!"></label>
+<label>4. Movement<select id="move"><option value="in">Zoom in</option><option value="out">Zoom out</option><option value="side">Move left to right</option></select></label>
+<label>5. Length<select id="secs"><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label>
+<button id="go">Make video</button>
+<p id="status">Choose a photo first.</p>
+<canvas id="c" width="1280" height="720"></canvas>
+<video id="result" controls hidden></video>
+<a id="save" hidden>Download video</a>
+<p><small>This animates your photo. It is not AI video. Your photo stays on your computer.</small></p>
 <script>
 const $=id=>document.getElementById(id);
-let prompt_="";
-$("form").onsubmit=e=>{
-  e.preventDefault();
-  const parts=[$("who").value,$("action").value,$("place").value].map(t=>t.trim()).filter(Boolean);
-  prompt_=parts.join(". ")+". Camera: "+$("camera").value+". Style: "+$("look").value+".";
-  $("out").textContent=prompt_;$("copy").hidden=false;$("copy").textContent="Copy prompt";
+const c=$("c"),x=c.getContext("2d");
+let photo=null,url="";
+$("file").onchange=async()=>{
+  const f=$("file").files[0];if(!f)return;
+  try{photo=await createImageBitmap(f);frame(0);$("status").textContent="Photo ready. Press Make video."}
+  catch{photo=null;$("status").textContent="I could not open this photo. Try JPG or PNG."}
 };
-$("copy").onclick=()=>navigator.clipboard.writeText(prompt_).then(()=>$("copy").textContent="Copied",()=>$("copy").textContent="Please select the text and copy it");
+function words(text,y,size,alpha){
+  x.globalAlpha=alpha;x.font="bold "+size+"px system-ui,sans-serif";x.textAlign="center";
+  x.lineWidth=size/8;x.strokeStyle="#000a";x.strokeText(text,640,y,1200);
+  x.fillStyle="#fff";x.fillText(text,640,y,1200);x.globalAlpha=1;
+}
+function frame(p){
+  const move=$("move").value;
+  x.fillStyle="#000";x.fillRect(0,0,1280,720);
+  const cover=Math.max(1280/photo.width,720/photo.height),fit=Math.min(1280/photo.width,720/photo.height);
+  x.filter="blur(30px) brightness(.5)";
+  x.drawImage(photo,640-photo.width*cover/2,360-photo.height*cover/2,photo.width*cover,photo.height*cover);
+  x.filter="none";
+  const zoom=move==="in"?1+.2*p:move==="out"?1.2-.2*p:1.1;
+  const shift=move==="side"?-60+120*p:0;
+  const w=photo.width*fit*zoom,h=photo.height*fit*zoom;
+  x.drawImage(photo,640-w/2+shift,360-h/2,w,h);
+  const show=t=>Math.min(1,Math.max(0,(p-t)*6));
+  words($("title").value,100,72,show(.05));
+  words($("msg").value,660,52,show(.35));
+}
+$("go").onclick=()=>{
+  if(!photo){$("status").textContent="Choose a photo first.";return}
+  const type=["video/mp4","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+  const rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:5000000});
+  const data=[],length=+$("secs").value*1000,start=performance.now();
+  $("go").disabled=true;$("result").hidden=$("save").hidden=true;
+  $("status").textContent="Making video. Keep this tab open.";
+  rec.ondataavailable=e=>data.push(e.data);
+  rec.onstop=()=>{
+    URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob(data,{type}));
+    $("result").src=$("save").href=url;
+    $("save").download="my-video."+(type.includes("mp4")?"mp4":"webm");
+    $("result").hidden=$("save").hidden=false;
+    $("go").disabled=false;$("status").textContent="Your video is ready.";
+  };
+  frame(0);rec.start();
+  (function step(now){
+    const p=Math.max(0,Math.min(1,(now-start)/length));
+    frame(p);
+    if(p<1)requestAnimationFrame(step);else rec.stop();
+  })(start);
+};
 </script>
 </body></html>
