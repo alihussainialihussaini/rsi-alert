@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Video Maker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;background:#0b0f17;color:#eef2f8;font:16px/1.5 system-ui,sans-serif}
+label{display:block;margin:12px 0;color:#9fb0c8}
+input,select,button{font:inherit;color:#eef2f8;background:#151c2a;border:1px solid #2c3a54;border-radius:10px;padding:10px;width:100%}
+button{cursor:pointer;margin-top:8px}
+#go{background:#5b7cfa;border:0;font-weight:700}
+#out{white-space:pre-wrap;border:1px dashed #2c3a54;border-radius:10px;padding:14px;margin-top:14px}
+</style></head><body>
+<h2>My Video Maker</h2>
+<form id="form">
+  <label>1. Who or what<input id="who" required placeholder="A small bakery"></label>
+  <label>2. Action<input id="action" required placeholder="Fresh bread comes out of the oven"></label>
+  <label>3. Place<input id="place" placeholder="Inside a warm shop in the morning"></label>
+  <label>4. Camera<select id="camera"><option>Close-up</option><option>Wide shot</option><option>Slow zoom in</option><option>Moving camera</option></select></label>
+  <label>5. Look<select id="look"><option>Real</option><option>Cinematic</option><option>Cartoon</option><option>3D animation</option></select></label>
+  <button id="go">Generate</button>
+</form>
+<div id="out">Fill the boxes and press Generate.</div>
+<button id="copy" hidden>Copy prompt</button>
+<p><small>Step 1: this makes a prompt only. It does not make a video yet.</small></p>
+<script>
+const $=id=>document.getElementById(id);
+let prompt_="";
+$("form").onsubmit=e=>{
+  e.preventDefault();
+  const parts=[$("who").value,$("action").value,$("place").value].map(t=>t.trim()).filter(Boolean);
+  prompt_=parts.join(". ")+". Camera: "+$("camera").value+". Style: "+$("look").value+".";
+  $("out").textContent=prompt_;$("copy").hidden=false;$("copy").textContent="Copy prompt";
+};
+$("copy").onclick=()=>navigator.clipboard.writeText(prompt_).then(()=>$("copy").textContent="Copied",()=>$("copy").textContent="Please select the text and copy it");
+</script>
+</body></html>
